@@ -69,15 +69,8 @@ class Snapshot(
     fun widgetNotice(): String =
         if (inactive && !finished) "Llevas $daysSinceLast días sin caminar" else ""
 
-    fun rewardLine(): String {
-        val av = available.firstOrNull()
-        val nx = nextReward
-        return when {
-            av != null -> "🎁 Premio disponible: ${av.name}"
-            nx != null -> "Próximo premio: ${nx.name}"
-            else -> "Todos los premios conseguidos"
-        }
-    }
+    /** Línea de premio del widget: solo si ya hay uno para canjear. Nunca dice cuál es el siguiente. */
+    fun rewardLine(): String = available.firstOrNull()?.let { "🎁 Premio disponible: ${it.name}" } ?: ""
 }
 
 fun epochDay(t: Long): Long = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()

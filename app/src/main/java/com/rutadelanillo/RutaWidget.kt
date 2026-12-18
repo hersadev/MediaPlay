@@ -74,7 +74,9 @@ class RutaWidget : AppWidgetProvider() {
                 val eta = s.widgetNotice()
                 rv.setTextViewText(R.id.eta, eta)
                 rv.setViewVisibility(R.id.eta, if (eta.isEmpty()) View.GONE else View.VISIBLE)
-                rv.setTextViewText(R.id.reward, s.rewardLine())
+                val reward = s.rewardLine()
+                rv.setTextViewText(R.id.reward, reward)
+                rv.setViewVisibility(R.id.reward, if (reward.isEmpty()) View.GONE else View.VISIBLE)
             }
 
             val open = PendingIntent.getActivity(
@@ -127,7 +129,7 @@ class RutaWidget : AppWidgetProvider() {
             // para que el caminante no quede tapado. Debajo, un fondo oscuro.
             c.drawColor(rgb(0x1F1D18))
             val reserveDp = if (hDp >= 160) {
-                val lines = if (s.widgetNotice().isEmpty()) 2 else 3
+                val lines = 1 + (if (s.widgetNotice().isEmpty()) 0 else 1) + (if (s.rewardLine().isEmpty()) 0 else 1)
                 62f + 18f * lines
             } else {
                 56f

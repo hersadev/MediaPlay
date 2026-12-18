@@ -127,11 +127,13 @@ class StoreTest {
     }
 
     @Test
-    fun widgetNoDiceAQueKmEstaElPremio() {
+    fun widgetNoDiceCualEsElSiguientePremio() {
         store.add(10.0)
-        val line = store.snapshot().rewardLine()
-        assertEquals("Próximo premio: Capricho en Amazon (hasta 20 €)", line)
-        assertFalse(line.contains("km"))
+        assertEquals("", store.snapshot().rewardLine())
+        store.add(25.0) // pasa los 30 km: ya hay un premio para canjear
+        assertEquals("🎁 Premio disponible: Capricho en Amazon (hasta 20 €)", store.snapshot().rewardLine())
+        store.redeem(1L)
+        assertEquals("", store.snapshot().rewardLine())
     }
 
     @Test
