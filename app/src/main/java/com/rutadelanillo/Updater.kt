@@ -22,7 +22,6 @@ import java.net.URL
 object Updater {
     const val REPO = "hersadev/MediaPlay"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
-    private const val CHECK_EVERY_MS = 12 * 60 * 60 * 1000L
     private val ASSET = Regex("""^ruta-del-anillo-(\d+)\.apk$""")
 
     class Release(val name: String, val versionCode: Long, val url: String, val size: Long, val notes: String)
@@ -52,12 +51,6 @@ object Updater {
             )
         }
         return null
-    }
-
-    /** Hay que comprobar otra vez si han pasado más de 12 horas desde la última. */
-    fun shouldAutoCheck(ctx: Context): Boolean {
-        val p = ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE)
-        return System.currentTimeMillis() - p.getLong("lastUpdateCheck", 0L) > CHECK_EVERY_MS
     }
 
     /** Consulta GitHub. Bloquea el hilo: llámalo fuera del hilo principal. */

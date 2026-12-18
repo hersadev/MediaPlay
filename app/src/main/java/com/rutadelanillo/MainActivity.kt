@@ -117,7 +117,7 @@ class MainActivity : Activity() {
         super.onResume()
         refresh()
         handler.postDelayed(tick, 60_000L)
-        if (Updater.shouldAutoCheck(this)) checkUpdates(manual = false)
+        checkUpdates(manual = false) // cada vez que se abre o se vuelve a la app
     }
 
     override fun onPause() {

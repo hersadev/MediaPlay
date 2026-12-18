@@ -53,7 +53,7 @@ Ni `keystore.properties` ni el `.jks` se suben al repositorio. Guárdalos en un 
 
 ## Actualizaciones
 
-Al abrirse (como mucho cada 12 horas), la app consulta la última release de este repositorio en GitHub. Si hay una versión más nueva, muestra un aviso con el botón *Actualizar ahora*: descarga el APK y abre el instalador de Android, que pide confirmación. También puedes buscar a mano en *Actualizaciones → Buscar actualizaciones*.
+Cada vez que se abre, la app consulta la última release de este repositorio en GitHub. Si hay una versión más nueva, muestra un aviso con el botón *Actualizar ahora*: descarga el APK y abre el instalador de Android, que pide confirmación. También puedes buscar a mano en *Actualizaciones → Buscar actualizaciones*.
 
 - La primera vez, Android pide permiso para que la app instale actualizaciones.
 - Los kilómetros y los premios se conservan, porque todas las versiones van firmadas con la misma clave.
