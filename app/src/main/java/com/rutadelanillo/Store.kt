@@ -58,16 +58,16 @@ class Snapshot(
         }
     }
 
-    /** Línea del widget. Vacía si no hay nada útil que decir (el widget la oculta). */
-    fun etaShort(): String {
-        val eta = etaDays
-        return when {
-            finished -> "Viaje completado"
-            inactive -> "Llevas $daysSinceLast días sin caminar"
-            eta == null -> ""
-            else -> "${if (eta < 1) "" else "≈ "}${Fmt.days(eta).replaceFirstChar { it.uppercase() }} hasta $target · ${Fmt.km(rate ?: 0.0)} km/día"
-        }
+    /** Zona y km hasta la siguiente, versión corta para el widget. */
+    fun widgetZoneLine(): String = when {
+        finished -> "Zona ${zone.index + 1} de ${Route.zones.size} · ¡viaje completado!"
+        next == null -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la cima"
+        else -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la siguiente"
     }
+
+    /** Aviso del widget: solo tras 14 días sin caminar. Vacío en otro caso (el widget lo oculta). */
+    fun widgetNotice(): String =
+        if (inactive && !finished) "Llevas $daysSinceLast días sin caminar" else ""
 
     fun rewardLine(): String {
         val av = available.firstOrNull()

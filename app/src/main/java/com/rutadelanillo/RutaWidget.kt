@@ -70,8 +70,8 @@ class RutaWidget : AppWidgetProvider() {
             }
 
             if (large) {
-                rv.setTextViewText(R.id.info, s.zoneLine())
-                val eta = s.etaShort()
+                rv.setTextViewText(R.id.info, s.widgetZoneLine())
+                val eta = s.widgetNotice()
                 rv.setTextViewText(R.id.eta, eta)
                 rv.setViewVisibility(R.id.eta, if (eta.isEmpty()) View.GONE else View.VISIBLE)
                 rv.setTextViewText(R.id.reward, s.rewardLine())
@@ -126,7 +126,12 @@ class RutaWidget : AppWidgetProvider() {
             // El paisaje ocupa solo la franja que queda por encima de los botones,
             // para que el caminante no quede tapado. Debajo, un fondo oscuro.
             c.drawColor(rgb(0x1F1D18))
-            val reserveDp = if (hDp >= 160) 112f else 56f
+            val reserveDp = if (hDp >= 160) {
+                val lines = if (s.widgetNotice().isEmpty()) 2 else 3
+                62f + 18f * lines
+            } else {
+                56f
+            }
             val sceneH = (bmp.height - reserveDp * dens * scale).coerceAtLeast(bmp.height * 0.45f)
             c.save()
             c.clipRect(0f, 0f, bmp.width.toFloat(), sceneH)

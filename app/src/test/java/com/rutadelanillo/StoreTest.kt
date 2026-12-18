@@ -100,16 +100,24 @@ class StoreTest {
     fun widgetSoloAvisaDeInactividadA14Dias() {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
-        assertEquals("", store.snapshot(now).etaShort()) // sin datos: no dice nada
+        assertEquals("", store.snapshot(now).widgetNotice()) // sin datos: no dice nada
 
         store.add(3.0, now - 13 * day)
         val s13 = store.snapshot(now)
         assertFalse(s13.inactive)
-        assertTrue(s13.etaShort().contains("hasta El Bosque Viejo"))
+        assertEquals("", s13.widgetNotice())
 
         val s14 = store.snapshot(now + day)
         assertTrue(s14.inactive)
-        assertEquals("Llevas 14 días sin caminar", s14.etaShort())
+        assertEquals("Llevas 14 días sin caminar", s14.widgetNotice())
+    }
+
+    @Test
+    fun widgetMuestraZonaYKmSinDias() {
+        store.add(205.5)
+        val line = store.snapshot().widgetZoneLine()
+        assertEquals("Zona 4 de 21 · quedan 34,5 km para la siguiente", line)
+        assertFalse(line.contains("día"))
     }
 
     @Test
