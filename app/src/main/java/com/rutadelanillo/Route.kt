@@ -67,5 +67,5 @@ object Route {
         2450.0 to "Comida fuera de casa",
         2680.0 to "Día libre completo",
         TOTAL_KM to "Gran premio final",
-    ).mapIndexed { i, (km, name) -> Reward(i + 1L, name, km) }.toMutableList()
+    ).mapIndexed { i, (km, name) -> Reward(i + 1L, name, km, order = i) }.toMutableList()
 }

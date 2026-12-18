@@ -9,7 +9,11 @@ import kotlin.math.roundToLong
 
 data class Entry(val t: Long, val km: Double)
 
-class Reward(val id: Long, var name: String, var km: Double, var redeemedAt: Long = 0L) {
+/**
+ * Un premio. [km] es el punto del viaje en el que se desbloquea: es interno y no se muestra.
+ * [order] es su posición en la lista que ve la persona.
+ */
+class Reward(val id: Long, var name: String, var km: Double, var redeemedAt: Long = 0L, var order: Int = 0) {
     val redeemed: Boolean get() = redeemedAt != 0L
 }
 
@@ -131,12 +135,13 @@ class Store(context: Context) {
         p.edit()
             .remove("base").remove("entries").remove("startedAt")
             .remove("zoneIdx").remove("zoneDay")
-            .putString("rewards", rewardsJson(rw).toString())
             .commit()
+        saveRewards(reassign(rw, 0.0))
     }
 
     // ---------- Premios ----------
 
+    /** Premios en el orden de la lista. */
     fun rewards(): MutableList<Reward> {
         val s = p.getString("rewards", null)
         if (s == null) {
@@ -144,17 +149,96 @@ class Store(context: Context) {
             saveRewards(d)
             return d
         }
-        return parseRewards(s)
+        return parseRewards(s).sortedBy { it.order }.toMutableList()
     }
 
+    /** Guarda la lista tal cual viene: su posición pasa a ser el orden. */
     fun saveRewards(list: List<Reward>) {
-        p.edit().putString("rewards", rewardsJson(list.sortedBy { it.km }).toString()).commit()
+        list.forEachIndexed { i, r -> r.order = i }
+        p.edit().putString("rewards", rewardsJson(list).toString()).commit()
     }
 
     fun redeem(id: Long) {
         val list = rewards()
         list.find { it.id == id }?.redeemedAt = System.currentTimeMillis()
         saveRewards(list)
+    }
+
+    /** Si los premios se desbloquean en orden sorpresa en vez del orden de la lista. */
+    fun rewardsRandom(): Boolean = p.getBoolean("rewardsRandom", false)
+
+    fun setRewardsRandom(random: Boolean) {
+        p.edit().putBoolean("rewardsRandom", random).commit()
+        saveRewards(reassign(rewards(), total()))
+    }
+
+    /**
+     * Añade un premio con su propio hito, en el tramo más largo que queda por recorrer.
+     * En orden de lista se coloca donde le toca por ese hito, así ningún otro premio cambia;
+     * en orden sorpresa va antes del último (el gran premio sigue al final).
+     */
+    fun addReward(name: String) {
+        val list = rewards()
+        val total = total()
+        val reward = Reward(System.currentTimeMillis(), name, newSlotKm(list, total))
+        val last = (list.size - 1).coerceAtLeast(0)
+        val at = if (rewardsRandom()) last else list.indexOfFirst { it.km > reward.km }.let { if (it < 0) list.size else it }.coerceAtMost(last)
+        list.add(at, reward)
+        saveRewards(if (rewardsRandom()) reassign(list, total) else list)
+    }
+
+    fun renameReward(id: Long, name: String, redeemed: Boolean) {
+        val list = rewards()
+        list.find { it.id == id }?.let {
+            it.name = name
+            it.redeemedAt = when {
+                !redeemed -> 0L
+                it.redeemedAt != 0L -> it.redeemedAt
+                else -> System.currentTimeMillis()
+            }
+        }
+        saveRewards(list)
+    }
+
+    fun deleteReward(id: Long) {
+        saveRewards(reassign(rewards().filter { it.id != id }.toMutableList(), total()))
+    }
+
+    /** Sube (delta = -1) o baja (delta = 1) un premio en la lista. */
+    fun moveReward(id: Long, delta: Int) {
+        val list = rewards()
+        val i = list.indexOfFirst { it.id == id }
+        val j = i + delta
+        if (i < 0 || j !in list.indices) return
+        list.add(j, list.removeAt(i))
+        saveRewards(reassign(list, total()))
+    }
+
+    /**
+     * Reparte los puntos de desbloqueo que aún no se han alcanzado entre los premios pendientes:
+     * en el orden de la lista o, en modo aleatorio, barajados (el último de la lista, al final).
+     * Los premios ya alcanzados no se tocan.
+     */
+    private fun reassign(list: MutableList<Reward>, total: Double): MutableList<Reward> {
+        val pending = list.filter { it.km > total }
+        if (pending.size < 2) return list
+        val slots = pending.map { it.km }.sorted()
+        val targets = if (rewardsRandom()) {
+            val last = list.last()
+            if (last in pending) (pending - last).shuffled() + last else pending.shuffled()
+        } else {
+            pending
+        }
+        targets.forEachIndexed { i, r -> r.km = slots[i] }
+        return list
+    }
+
+    /** Punto de desbloqueo para un premio nuevo: el centro del tramo más largo que queda por recorrer. */
+    private fun newSlotKm(list: List<Reward>, total: Double): Double {
+        if (total >= Route.TOTAL_KM) return total
+        val points = (listOf(total, Route.TOTAL_KM) + list.map { it.km }.filter { it > total }).distinct().sorted()
+        val (a, b) = points.zipWithNext().maxByOrNull { (x, y) -> y - x } ?: return Route.TOTAL_KM
+        return Math.round((a + b) / 2).toDouble()
     }
 
     // ---------- Ajustes ----------
@@ -209,6 +293,7 @@ class Store(context: Context) {
         put("zoneDay", p.getLong("zoneDay", -1L))
         put("rewards", rewardsJson(rewards()))
         put("city", cityIndex())
+        put("rewardsRandom", rewardsRandom())
     }.toString(2)
 
     /** Comprueba la copia y devuelve los km que contiene. Lanza una excepción si no es válida. */
@@ -228,6 +313,7 @@ class Store(context: Context) {
             .putInt("zoneIdx", o.optInt("zoneIdx", -1))
             .putLong("zoneDay", o.optLong("zoneDay", -1L))
             .putInt("city", o.optInt("city", 0))
+            .putBoolean("rewardsRandom", o.optBoolean("rewardsRandom", false))
         o.optJSONArray("rewards")?.let { e.putString("rewards", it.toString()) }
         e.commit()
     }
@@ -246,7 +332,7 @@ class Store(context: Context) {
 
     private fun rewardsJson(list: List<Reward>) = JSONArray().apply {
         list.forEach {
-            put(JSONObject().put("id", it.id).put("name", it.name).put("km", it.km).put("redeemedAt", it.redeemedAt))
+            put(JSONObject().put("id", it.id).put("name", it.name).put("km", it.km).put("redeemedAt", it.redeemedAt).put("order", it.order))
         }
     }
 
@@ -254,7 +340,7 @@ class Store(context: Context) {
         val a = JSONArray(s)
         return MutableList(a.length()) { i ->
             a.getJSONObject(i).let {
-                Reward(it.getLong("id"), it.getString("name"), it.getDouble("km"), it.optLong("redeemedAt", 0L))
+                Reward(it.getLong("id"), it.getString("name"), it.getDouble("km"), it.optLong("redeemedAt", 0L), it.optInt("order", i))
             }
         }
     }

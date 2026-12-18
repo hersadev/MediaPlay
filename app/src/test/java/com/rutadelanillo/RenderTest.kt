@@ -6,9 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -79,6 +82,28 @@ class RenderTest {
             v.draw(c)
             save(bmp, "$name.png")
         }
+    }
+
+    @Test
+    fun pantallaPrincipal() {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().commit()
+        Store(ctx).apply {
+            add(150.0)
+            add(55.5)
+            redeem(1L)
+        }
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
+        val content = scroll.getChildAt(0)
+        val wPx = activity.resources.displayMetrics.widthPixels
+        content.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        content.layout(0, 0, wPx, content.measuredHeight)
+        val bmp = Bitmap.createBitmap(wPx, content.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(rgb(0xF4EEDF))
+        content.draw(c)
+        save(bmp, "app.png")
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -137,6 +137,57 @@ class StoreTest {
     }
 
     @Test
+    fun premiosSalenEnElOrdenDeLaLista() {
+        val third = store.rewards()[2]
+        store.moveReward(third.id, -1)
+        store.moveReward(third.id, -1)
+        val list = store.rewards()
+        assertEquals(third.id, list[0].id)
+        assertEquals(30.0, list[0].km, 0.0) // ahora es el primero en desbloquearse
+        assertEquals(list.map { it.km }.sorted(), list.map { it.km })
+    }
+
+    @Test
+    fun ordenSorpresaSoloBarajaLosPendientesYGuardaElFinal() {
+        store.add(100.0) // ya alcanzados los de 30 y 80 km
+        val before = store.rewards().associate { it.id to it.km }
+        store.setRewardsRandom(true)
+        val after = store.rewards()
+        after.filter { before.getValue(it.id) <= 100.0 }.forEach { assertEquals(before.getValue(it.id), it.km, 0.0) }
+        assertEquals(before.values.sorted(), after.map { it.km }.sorted())
+        assertEquals(Route.TOTAL_KM, after.last().km, 0.0)
+        assertEquals(before.keys.toList(), after.map { it.id }) // la lista no cambia de orden
+
+        store.setRewardsRandom(false)
+        val back = store.rewards()
+        assertEquals(back.map { it.km }.sorted(), back.map { it.km })
+    }
+
+    @Test
+    fun premioNuevoNoMueveLosDemas() {
+        store.add(10.0)
+        val before = store.rewards().associate { it.id to it.km }
+        store.addReward("Masaje")
+        val list = store.rewards()
+        assertEquals(18, list.size)
+        list.filter { it.id in before }.forEach { assertEquals(before.getValue(it.id), it.km, 0.0) }
+        assertEquals(list.map { it.km }.sorted(), list.map { it.km })
+        assertEquals("Gran premio final", list.last().name)
+        val nuevo = list.first { it.name == "Masaje" }
+        assertTrue(nuevo.km > 10.0 && nuevo.km < Route.TOTAL_KM)
+    }
+
+    @Test
+    fun sePuedenCambiarYBorrarLosPremiosDeSerie() {
+        val first = store.rewards().first()
+        store.renameReward(first.id, "Libro nuevo", redeemed = false)
+        assertEquals("Libro nuevo", store.rewards().first().name)
+        store.deleteReward(first.id)
+        assertEquals(16, store.rewards().size)
+        assertTrue(store.rewards().none { it.id == first.id })
+    }
+
+    @Test
     fun reiniciarPoneACeroYConservaLosPremios() {
         store.add(40.0)
         val custom = store.rewards().apply { add(Reward(999L, "Mi premio", 10.0)) }

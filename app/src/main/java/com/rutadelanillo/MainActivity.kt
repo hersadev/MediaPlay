@@ -28,6 +28,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.net.Uri
@@ -66,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var undoBtn: TextView
     private lateinit var rewardsTitle: TextView
     private lateinit var rewardsBox: LinearLayout
+    private lateinit var randomSwitch: Switch
+    private lateinit var rewardsHint: TextView
     private lateinit var routeBox: LinearLayout
     private lateinit var historyBox: LinearLayout
     private lateinit var cityText: TextView
@@ -227,7 +230,21 @@ class MainActivity : Activity() {
         val rc = card(root)
         rewardsTitle = text("", 18f, INK, bold = true, serif = true)
         rc.addView(rewardsTitle)
-        rc.addView(text("Mantén pulsado un premio para cambiarlo.", 12f, MUTED), lp(bottom = 6))
+        randomSwitch = Switch(this).apply {
+            text = "Orden sorpresa"
+            textSize = 15f
+            setTextColor(INK)
+            setOnCheckedChangeListener { _, checked ->
+                if (checked != store.rewardsRandom()) {
+                    store.setRewardsRandom(checked)
+                    changed()
+                    toast(if (checked) "Los premios saldrán en orden sorpresa" else "Los premios saldrán en el orden de la lista")
+                }
+            }
+        }
+        rc.addView(randomSwitch, lp(top = 6))
+        rewardsHint = text("", 12f, MUTED)
+        rc.addView(rewardsHint, lp(bottom = 6))
         rewardsBox = vBox()
         rc.addView(rewardsBox)
         rc.addView(button("Añadir premio", filled = false) { editReward(null) }, lp(top = 8))
@@ -299,6 +316,13 @@ class MainActivity : Activity() {
         rewardsBox.removeAllViews()
         val done = s.rewards.count { it.redeemed }
         rewardsTitle.text = "Premios · $done de ${s.rewards.size} canjeados"
+        val random = store.rewardsRandom()
+        randomSwitch.isChecked = random
+        rewardsHint.text = if (random) {
+            "Cada vez que llegues a un hito te tocará uno al azar. El último de la lista se guarda para el final. Toca ✎ para cambiar o borrar un premio."
+        } else {
+            "Saldrán en el orden de la lista. Toca ✎ para cambiar, mover o borrar un premio."
+        }
         for (rw in s.rewards) {
             val row = hRow().apply { setPadding(0, dp(8), 0, dp(8)) }
             val reached = s.total >= rw.km
@@ -306,8 +330,8 @@ class MainActivity : Activity() {
             col.addView(text(rw.name, 15f, if (rw.redeemed) MUTED else INK, bold = reached && !rw.redeemed))
             val sub = when {
                 rw.redeemed -> "Canjeado el ${Fmt.day(rw.redeemedAt)}"
-                reached -> "¡Disponible! (a los ${Fmt.km(rw.km)} km)"
-                else -> "A los ${Fmt.km(rw.km)} km · faltan ${Fmt.km(rw.km - s.total)} km"
+                reached -> "¡Disponible!"
+                else -> "Por conseguir"
             }
             col.addView(text(sub, 12f, if (reached && !rw.redeemed) ACCENT else MUTED))
             row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -316,7 +340,10 @@ class MainActivity : Activity() {
                 reached -> row.addView(button("Canjear", filled = true, small = true) { confirmRedeem(rw) })
                 else -> row.addView(text("🔒", 16f, MUTED))
             }
-            row.setOnLongClickListener { editReward(rw); true }
+            row.addView(
+                button("✎", filled = false, small = true) { editReward(rw) },
+                LinearLayout.LayoutParams(dp(44), dp(40)).apply { marginStart = dp(8) },
+            )
             rewardsBox.addView(row)
         }
     }
@@ -420,7 +447,6 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setText(rw?.name ?: "")
         }
-        val kmIn = numberInput("Km a los que se desbloquea").apply { setText(rw?.let { Fmt.kmPlain(it.km) } ?: "") }
         val redeemedBox = CheckBox(this).apply {
             text = "Ya canjeado"
             isChecked = rw?.redeemed == true
@@ -428,50 +454,55 @@ class MainActivity : Activity() {
         val box = vBox().apply {
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(nameIn)
-            addView(kmIn)
             if (rw != null) addView(redeemedBox)
         }
-        val b = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (rw == null) "Nuevo premio" else "Cambiar premio")
             .setView(box)
             .setPositiveButton("Guardar") { _, _ ->
                 val name = nameIn.text.toString().trim()
-                val km = Fmt.parseKm(kmIn.text)
-                if (name.isEmpty() || km == null || km <= 0 || km > Route.TOTAL_KM) {
-                    toast("Revisa el nombre y los km (entre 0 y ${Fmt.km(Route.TOTAL_KM)})")
+                if (name.isEmpty()) {
+                    toast("Escribe el nombre del premio")
                     return@setPositiveButton
                 }
-                val list = store.rewards()
-                if (rw == null) {
-                    list.add(Reward(System.currentTimeMillis(), name, km))
-                } else {
-                    list.find { it.id == rw.id }?.let {
-                        it.name = name
-                        it.km = km
-                        it.redeemedAt = when {
-                            !redeemedBox.isChecked -> 0L
-                            it.redeemedAt != 0L -> it.redeemedAt
-                            else -> System.currentTimeMillis()
-                        }
-                    }
-                }
-                store.saveRewards(list)
+                if (rw == null) store.addReward(name) else store.renameReward(rw.id, name, redeemedBox.isChecked)
                 changed()
             }
             .setNegativeButton("Cancelar", null)
-        if (rw != null) {
-            b.setNeutralButton("Eliminar") { _, _ ->
-                AlertDialog.Builder(this)
-                    .setMessage("¿Eliminar «${rw.name}»?")
-                    .setPositiveButton("Eliminar") { _, _ ->
-                        store.saveRewards(store.rewards().filter { it.id != rw.id })
-                        changed()
+            .apply {
+                if (rw != null) {
+                    setNeutralButton("Eliminar") { _, _ ->
+                        AlertDialog.Builder(this@MainActivity)
+                            .setMessage("¿Eliminar «${rw.name}»?")
+                            .setPositiveButton("Eliminar") { _, _ ->
+                                store.deleteReward(rw.id)
+                                changed()
+                            }
+                            .setNegativeButton("Cancelar", null)
+                            .show()
                     }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
+                }
             }
+            .create()
+        if (rw != null) {
+            val list = store.rewards()
+            val i = list.indexOfFirst { it.id == rw.id }
+            val moves = hRow().apply { setPadding(0, dp(8), 0, 0) }
+            fun move(label: String, delta: Int, enabled: Boolean) {
+                val b = button(label, filled = false, small = true) {
+                    store.moveReward(rw.id, delta)
+                    changed()
+                    dialog.dismiss()
+                }
+                b.isEnabled = enabled
+                b.alpha = if (enabled) 1f else 0.4f
+                moves.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
+            }
+            move("↑ Subir", -1, i > 0)
+            move("↓ Bajar", 1, i in 0 until list.size - 1)
+            box.addView(moves)
         }
-        b.show()
+        dialog.show()
     }
 
     private fun chooseCity() {
