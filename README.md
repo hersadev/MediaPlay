@@ -51,6 +51,21 @@ Ni `keystore.properties` ni el `.jks` se suben al repositorio. Guárdalos en un 
 2. Ábrelo y permite instalar apps de esa fuente cuando Android lo pida.
 3. Para añadir el widget, mantén pulsada la pantalla de inicio, entra en *Widgets* y busca *Ruta del anillo*.
 
+## Actualizaciones
+
+Al abrirse (como mucho cada 12 horas), la app consulta la última release de este repositorio en GitHub. Si hay una versión más nueva, muestra un aviso con el botón *Actualizar ahora*: descarga el APK y abre el instalador de Android, que pide confirmación. También puedes buscar a mano en *Actualizaciones → Buscar actualizaciones*.
+
+- La primera vez, Android pide permiso para que la app instale actualizaciones.
+- Los kilómetros y los premios se conservan, porque todas las versiones van firmadas con la misma clave.
+
+Para publicar una versión nueva, con los cambios ya en un commit:
+
+```bash
+./publicar.sh "Qué cambia en esta versión"
+```
+
+El script sube la versión, pasa los tests, genera el APK firmado, hace commit y push y crea la release con el APK `ruta-del-anillo-<versionCode>.apk`, que es el nombre que busca la app. Necesita la clave de firma y la herramienta [`gh`](https://cli.github.com) con sesión iniciada.
+
 ## Nota
 
 Proyecto personal, sin ánimo de lucro, inspirado en el viaje de *El Señor de los Anillos* de J. R. R. Tolkien. No tiene relación con los titulares de sus derechos.

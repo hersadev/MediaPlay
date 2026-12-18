@@ -30,6 +30,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.net.Uri
+import android.provider.Settings
 import java.time.LocalDate
 
 class MainActivity : Activity() {
@@ -67,6 +69,10 @@ class MainActivity : Activity() {
     private lateinit var routeBox: LinearLayout
     private lateinit var historyBox: LinearLayout
     private lateinit var cityText: TextView
+    private lateinit var updateCard: LinearLayout
+    private lateinit var updateText: TextView
+    private var pendingRelease: Updater.Release? = null
+    private var checking = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -111,6 +117,7 @@ class MainActivity : Activity() {
         super.onResume()
         refresh()
         handler.postDelayed(tick, 60_000L)
+        if (Updater.shouldAutoCheck(this)) checkUpdates(manual = false)
     }
 
     override fun onPause() {
@@ -157,6 +164,16 @@ class MainActivity : Activity() {
 
     private fun buildUi(root: LinearLayout) {
         root.addView(text("Ruta del anillo", 24f, INK, bold = true, serif = true), lp(bottom = 10))
+
+        updateCard = vBox().apply {
+            background = rounded(rgb(0xFFF1C9), GOLD)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            visibility = View.GONE
+        }
+        updateText = text("", 15f, INK, bold = true)
+        updateCard.addView(updateText, lp(bottom = 8))
+        updateCard.addView(button("Actualizar ahora", filled = true) { pendingRelease?.let { startUpdate(it) } })
+        root.addView(updateCard, lp(bottom = 12))
 
         scene = SceneView(this).apply {
             outlineProvider = object : ViewOutlineProvider() {
@@ -235,6 +252,11 @@ class MainActivity : Activity() {
         sc.addView(button("Guardar copia de seguridad", filled = false) { exportBackup() }, lp(top = 2))
         sc.addView(button("Restaurar una copia", filled = false) { importBackup() }, lp(top = 8))
         sc.addView(button("Reiniciar el viaje", filled = false, danger = true) { confirmReset() }, lp(top = 8))
+
+        val uc = card(root)
+        uc.addView(text("Actualizaciones", 18f, INK, bold = true, serif = true))
+        uc.addView(text("Versión instalada: ${Updater.installedVersionName(this)}", 14f, MUTED), lp(top = 4, bottom = 8))
+        uc.addView(button("Buscar actualizaciones", filled = false) { checkUpdates(manual = true) })
 
         root.addView(
             text(
@@ -479,6 +501,78 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    // ------------------------------------------------------------------ actualizaciones
+
+    private fun checkUpdates(manual: Boolean) {
+        if (checking) return
+        checking = true
+        if (manual) toast("Buscando actualizaciones…")
+        Thread {
+            val result = runCatching { Updater.fetchLatest(this) }
+            runOnUiThread {
+                checking = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val r = result.getOrNull()
+                when {
+                    result.isFailure -> if (manual) toast("No se pudo conectar con GitHub. ¿Tienes internet?")
+                    r != null && r.versionCode > Updater.installedVersionCode(this) -> {
+                        pendingRelease = r
+                        updateText.text = "Hay una versión nueva: ${r.name}"
+                        updateCard.visibility = View.VISIBLE
+                        if (manual) startUpdate(r)
+                    }
+                    else -> {
+                        updateCard.visibility = View.GONE
+                        if (manual) toast("Ya tienes la última versión")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun startUpdate(r: Updater.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this)
+                .setTitle("Falta un permiso")
+                .setMessage(
+                    "Para instalar actualizaciones, Android necesita que permitas a Ruta del anillo instalar apps. " +
+                        "Actívalo en la pantalla que se abre, vuelve atrás y pulsa otra vez «Actualizar».",
+                )
+                .setPositiveButton("Abrir ajustes") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(ACCENT)
+        }
+        val msg = buildString {
+            append("Descargando ${r.name}…")
+            if (r.notes.isNotBlank()) append("\n\n").append(r.notes.trim())
+        }
+        val box = vBox().apply {
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            addView(text(msg, 14f, INK), lp(bottom = 12))
+            addView(bar, LinearLayout.LayoutParams(MATCH, dp(10)))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Actualizando")
+            .setView(box)
+            .setCancelable(false)
+            .show()
+        Thread {
+            val result = runCatching { Updater.install(this, r) { pct -> runOnUiThread { bar.progress = pct } } }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                result.exceptionOrNull()?.let { toast("No se pudo descargar la actualización: ${it.message}") }
+            }
+        }.start()
     }
 
     // ------------------------------------------------------------------ copia de seguridad
