@@ -6,18 +6,19 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 
 ## Qué hace
 
-- **Kilómetros**: los mismos botones que el widget, +0,5, +1 y +5, y uno para deshacer. Puedes deshacer varias entradas seguidas.
+- **Kilómetros**: los mismos botones que el widget, +0,5, +1 y +5, y uno para deshacer. Puedes deshacer varias entradas seguidas. Si mantienes pulsado un botón de km, puedes escribir otra cantidad o apuntarla en un día pasado (hasta un año atrás).
 - **21 zonas**, cada una con su paisaje dibujado y un caminante encapuchado que avanza por él. Las distancias son aproximadas.
-- **Llegada estimada** a la siguiente zona, según tu ritmo de los últimos 14 días.
-- **Aviso de zona nueva** el día que entras en ella.
+- **Llegada estimada** a la siguiente zona, según tu ritmo de los últimos 14 días. Empieza a calcularse a partir del tercer día de camino.
+- **Zona nueva**: al entrar en una zona se abre una pantalla con su paisaje y su descripción, aunque hayas llegado sumando desde el widget. Durante ese día también se ve un aviso.
 - **Día y noche**: el paisaje sigue la posición real del sol en tu ciudad, con amanecer, atardecer, estrellas y luna.
-- **17 premios** que puedes editar, añadir o borrar, y canjear con un botón.
-- **Copia de seguridad**: guarda y restaura todo en un archivo `.json`.
+- **17 premios** que puedes editar, mover, añadir o borrar, y canjear con un botón. Pueden salir en el orden de la lista o en orden sorpresa. Los marcados como 📍 fijos (de serie, el de Rivendel y el gran premio final) no se barajan.
+- **Tema** claro, oscuro o como el sistema.
+- **Copia de seguridad**: guarda y restaura todo en un archivo `.json`. También puede hacerse sola: eliges una carpeta y la app guarda allí una copia al día y conserva las de los últimos 7 días.
 
 ### Widget
 
 - En tamaño 4×2 muestra el paisaje, la zona, los km, la barra de progreso y los botones +0,5, +1 y +5, más uno para deshacer lo último que sumaste.
-- Si hoy has caminado, una etiqueta indica los km de hoy. Si no, no aparece.
+- Si hoy has caminado, una etiqueta indica los km de hoy. Si no, no aparece. A medianoche se borra sola.
 - En 4×3 o más grande añade la zona X de 21 con los km que faltan para la siguiente, el premio que puedes canjear (si hay alguno) y un aviso si llevas 14 días sin caminar.
 - Al tocar el paisaje se abre la app.
 

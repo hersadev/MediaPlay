@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -85,7 +86,24 @@ class RenderTest {
     }
 
     @Test
-    fun pantallaPrincipal() {
+    fun pantallaPrincipal() = pantalla("app", celebration = "celebracion")
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun pantallaOscura() = pantalla("app_oscuro", celebration = "celebracion_oscuro")
+
+    @Test
+    fun elTemaElegidoAManoManda() {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        for ((mode, paper) in listOf(2 to 0x17140F, 1 to 0xF4EEDF)) {
+            ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().putInt("theme", mode).commit()
+            val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
+            org.junit.Assert.assertEquals(rgb(paper), (scroll.background as android.graphics.drawable.ColorDrawable).color)
+        }
+    }
+
+    private fun pantalla(name: String, celebration: String) {
         val ctx: Context = RuntimeEnvironment.getApplication()
         ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().commit()
         Store(ctx).apply {
@@ -94,6 +112,20 @@ class RenderTest {
             redeem(1L)
         }
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+        // Al abrir, sale la pantalla de zona nueva (se entró en Bree).
+        val dialog = ShadowDialog.getLatestDialog()
+        if (dialog != null) {
+            val decor = dialog.window!!.decorView
+            val w = (activity.resources.displayMetrics.widthPixels * 0.9f).toInt()
+            decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            decor.layout(0, 0, w, decor.measuredHeight)
+            val b = Bitmap.createBitmap(w, decor.measuredHeight, Bitmap.Config.ARGB_8888)
+            Canvas(b).apply { drawColor(Color.rgb(60, 60, 60)) }.also { decor.draw(it) }
+            save(b, "$celebration.png")
+            dialog.dismiss()
+        }
+
         val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
         val content = scroll.getChildAt(0)
         val wPx = activity.resources.displayMetrics.widthPixels
@@ -101,10 +133,13 @@ class RenderTest {
         content.layout(0, 0, wPx, content.measuredHeight)
         val bmp = Bitmap.createBitmap(wPx, content.measuredHeight, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(rgb(0xF4EEDF))
+        c.drawColor((scroll.background as android.graphics.drawable.ColorDrawable).color)
         content.draw(c)
-        save(bmp, "app.png")
-        save(Bitmap.createBitmap(bmp, 0, 0, bmp.width, minOf(bmp.height, bmp.width * 3 / 2)), "app_arriba.png")
+        save(bmp, "$name.png")
+        save(Bitmap.createBitmap(bmp, 0, 0, bmp.width, minOf(bmp.height, bmp.width * 3 / 2)), "${name}_arriba.png")
+        // La parte de ajustes, al final de la pantalla.
+        val tail = minOf(bmp.height, bmp.width * 3 / 2)
+        save(Bitmap.createBitmap(bmp, 0, bmp.height - tail, bmp.width, tail), "${name}_ajustes.png")
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

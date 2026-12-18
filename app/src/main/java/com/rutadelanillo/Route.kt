@@ -67,5 +67,8 @@ object Route {
         2450.0 to "Comida fuera de casa",
         2680.0 to "Día libre completo",
         TOTAL_KM to "Gran premio final",
-    ).mapIndexed { i, (km, name) -> Reward(i + 1L, name, km, order = i) }.toMutableList()
+    ).mapIndexed { i, (km, name) ->
+        // Fijos: el ligado a un lugar y el del final, para que el orden sorpresa no los mueva.
+        Reward(i + 1L, name, km, order = i, fixed = km == 737.0 || km == TOTAL_KM)
+    }.toMutableList()
 }

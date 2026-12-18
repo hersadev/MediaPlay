@@ -1,5 +1,6 @@
 package com.rutadelanillo
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -14,6 +15,8 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -23,6 +26,7 @@ class RutaWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_ADD = "com.rutadelanillo.widget.ADD"
         const val ACTION_UNDO = "com.rutadelanillo.widget.UNDO"
+        const val ACTION_MIDNIGHT = "com.rutadelanillo.widget.MIDNIGHT"
         const val EXTRA_KM = "km"
 
         /** Límite de píxeles del paisaje, para no superar el tamaño que Android deja enviar al widget. */
@@ -32,7 +36,25 @@ class RutaWidget : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, RutaWidget::class.java))
             for (id in ids) update(context, mgr, id)
+            if (ids.isNotEmpty()) scheduleMidnight(context)
         }
+
+        /**
+         * Pide a Android que vuelva a pintar el widget justo después de medianoche, para que
+         * «Hoy +X km» y «Zona nueva» desaparezcan al cambiar de día. No despierta al teléfono:
+         * si está en reposo, se pinta en cuanto se encienda la pantalla.
+         */
+        fun scheduleMidnight(context: Context) {
+            val zone = ZoneId.systemDefault()
+            val at = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() + 5_000L
+            val am = context.getSystemService(AlarmManager::class.java) ?: return
+            am.set(AlarmManager.RTC, at, midnightIntent(context))
+        }
+
+        private fun midnightIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context, 20, Intent(context, RutaWidget::class.java).setAction(ACTION_MIDNIGHT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         fun update(context: Context, mgr: AppWidgetManager, id: Int) {
             val opts: Bundle = mgr.getAppWidgetOptions(id)
@@ -144,6 +166,11 @@ class RutaWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (id in appWidgetIds) update(context, appWidgetManager, id)
+        scheduleMidnight(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(midnightIntent(context))
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
@@ -157,6 +184,7 @@ class RutaWidget : AppWidgetProvider() {
                 if (km <= 0) return
                 val r = Store(context).add(km)
                 updateAll(context)
+                AutoBackup.run(context)
                 val msg = buildList {
                     add("+${Fmt.km(km)} km · llevas ${Fmt.km(r.total)} km")
                     r.newZone?.let { add("✨ Entras en ${it.name}") }
@@ -170,9 +198,16 @@ class RutaWidget : AppWidgetProvider() {
             ACTION_UNDO -> {
                 val e = Store(context).undo()
                 updateAll(context)
+                if (e != null) AutoBackup.run(context)
                 val msg = if (e != null) "Deshecho: +${Fmt.km(e.km)} km" else "No hay nada que deshacer"
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
+
+            ACTION_MIDNIGHT,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            -> updateAll(context)
 
             else -> super.onReceive(context, intent)
         }

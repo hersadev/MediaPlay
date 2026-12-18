@@ -71,10 +71,49 @@ class StoreTest {
     @Test
     fun ritmoYLlegadaEstimada() {
         assertNull(store.snapshot().rate)
-        store.add(10.0)
-        val s = store.snapshot()
+        val now = System.currentTimeMillis()
+        store.add(30.0, now - 2 * 86_400_000L) // tercer día de camino
+        val s = store.snapshot(now)
         assertEquals(10.0, s.rate!!, 1e-9)
-        assertEquals(7.0, s.etaDays!!, 1e-9) // faltan 70 km hasta el Bosque Viejo
+        assertEquals(5.0, s.etaDays!!, 1e-9) // faltan 50 km hasta el Bosque Viejo
+    }
+
+    @Test
+    fun losPrimerosDiasNoCalculaLaLlegada() {
+        val now = System.currentTimeMillis()
+        store.add(10.0, now)
+        val s = store.snapshot(now)
+        assertEquals(10.0, s.rate!!, 1e-9)
+        assertNull(s.etaDays)
+        assertEquals("Cuando lleves 3 días de camino calcularé cuándo llegarás a El Bosque Viejo.", s.etaLine())
+        assertTrue(store.snapshot(now + 2 * 86_400_000L).etaDays != null)
+    }
+
+    @Test
+    fun apuntarKmEnUnDiaPasado() {
+        val now = System.currentTimeMillis()
+        val today = epochDay(now)
+        store.add(5.0, now, day = today - 1)
+        val e = store.lastEntry()!!
+        assertTrue(e.dated)
+        assertEquals(today - 1, epochDay(e.t))
+        var s = store.snapshot(now)
+        assertEquals("", s.todayLine()) // no cuenta como de hoy
+        assertEquals(1L, s.daysSinceLast)
+        assertEquals(2L, s.daysOnRoad) // empezó ayer
+
+        store.add(1.0, now, day = today) // hoy: entrada normal
+        assertFalse(store.lastEntry()!!.dated)
+        s = store.snapshot(now)
+        assertEquals("Hoy +1 km", s.todayLine())
+        assertEquals(0L, s.daysSinceLast)
+        assertEquals(6.0, s.total, 0.0)
+
+        // Apuntar algo aún más antiguo no cambia «la última vez que caminaste».
+        store.add(2.0, now, day = today - 5)
+        assertEquals(0L, store.snapshot(now).daysSinceLast)
+        assertEquals(6L, store.snapshot(now).daysOnRoad)
+        assertEquals(2.0, store.undo()!!.km, 0.0) // deshacer quita lo último que se apuntó
     }
 
     @Test
@@ -122,8 +161,59 @@ class StoreTest {
 
     @Test
     fun ritmoMuyBajoSigueDandoLlegada() {
-        store.add(0.5)
-        assertTrue(store.snapshot().etaDays != null)
+        val now = System.currentTimeMillis()
+        store.add(0.5, now - 2 * 86_400_000L)
+        assertTrue(store.snapshot(now).etaDays != null)
+    }
+
+    @Test
+    fun losPremiosFijosNoSeBarajan() {
+        val rivendel = store.rewards().first { it.name.contains("Rivendel") }
+        assertTrue(rivendel.fixed)
+        repeat(20) {
+            store.setRewardsRandom(true)
+            val list = store.rewards()
+            assertEquals(737.0, list.first { it.id == rivendel.id }.km, 0.0)
+            assertEquals(Route.TOTAL_KM, list.last().km, 0.0)
+            store.setRewardsRandom(false)
+        }
+        // Quitarle el «fijo» lo deja entrar en el sorteo.
+        store.renameReward(rivendel.id, rivendel.name, redeemed = false, fixed = false)
+        assertFalse(store.rewards().first { it.id == rivendel.id }.fixed)
+    }
+
+    @Test
+    fun laMigracionDevuelveRivendelASuSitio() {
+        // Datos de la versión 1.7: sin «fixed» y con Rivendel ya barajado a 950 km.
+        val old = org.json.JSONArray()
+        Route.defaultRewards().forEachIndexed { i, r ->
+            val km = when (r.km) { 737.0 -> 950.0; 950.0 -> 737.0; else -> r.km }
+            old.put(org.json.JSONObject().put("id", r.id).put("name", r.name).put("km", km).put("redeemedAt", 0L).put("order", i))
+        }
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit()
+            .putString("rewards", old.toString()).putBoolean("rewardsRandom", true).commit()
+        val list = Store(ctx).rewards()
+        val rivendel = list.first { it.id == 7L }
+        assertTrue(rivendel.fixed)
+        assertEquals(737.0, rivendel.km, 0.0)
+        assertEquals(950.0, list.first { it.id == 8L }.km, 0.0)
+        assertEquals(17, list.size)
+    }
+
+    @Test
+    fun avisaDeLaZonaNuevaHastaQueSeVe() {
+        assertNull(store.pendingCelebration())
+        store.add(85.0) // entra en El Bosque Viejo
+        assertEquals(1, store.pendingCelebration())
+        store.clearCelebration()
+        assertNull(store.pendingCelebration())
+
+        store.add(40.0) // Las Quebradas de los Túmulos
+        store.undo() // se deshace antes de verlo: ya no se celebra
+        assertNull(store.pendingCelebration())
+
+        store.add(Route.TOTAL_KM)
+        assertEquals(Route.zones.size, store.pendingCelebration())
     }
 
     @Test

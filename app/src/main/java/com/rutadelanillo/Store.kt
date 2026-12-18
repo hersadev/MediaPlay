@@ -4,16 +4,27 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.roundToLong
 
-data class Entry(val t: Long, val km: Double)
+/** Una entrada de km. [dated] = se apuntó para otro día (su hora no es real: solo cuenta la fecha). */
+data class Entry(val t: Long, val km: Double, val dated: Boolean = false)
 
 /**
  * Un premio. [km] es el punto del viaje en el que se desbloquea: es interno y no se muestra.
  * [order] es su posición en la lista que ve la persona.
+ * [fixed]: fijo en su sitio, no entra en el orden sorpresa (p. ej. «al llegar a Rivendel»).
  */
-class Reward(val id: Long, var name: String, var km: Double, var redeemedAt: Long = 0L, var order: Int = 0) {
+class Reward(
+    val id: Long,
+    var name: String,
+    var km: Double,
+    var redeemedAt: Long = 0L,
+    var order: Int = 0,
+    var fixed: Boolean = false,
+) {
     val redeemed: Boolean get() = redeemedAt != 0L
 }
 
@@ -34,16 +45,21 @@ class Snapshot(
     val daysSinceLast: Long? = null,
     /** Km apuntados hoy. */
     val todayKm: Double = 0.0,
+    /** Días de camino contando hoy (1 = empezaste hoy). 0 si aún no hay entradas. */
+    val daysOnRoad: Long = 0,
 ) {
     companion object {
         /** A partir de cuántos días sin apuntar nada avisa el widget. */
         const val INACTIVE_DAYS = 14
+
+        /** Días de camino necesarios antes de calcular la llegada (con menos, el ritmo engaña). */
+        const val MIN_DAYS_FOR_ETA = 3
     }
 
     val finished: Boolean get() = total >= Route.TOTAL_KM
     val percent: Double get() = (total / Route.TOTAL_KM * 100).coerceAtMost(100.0)
     val progressPermille: Int get() = (total / Route.TOTAL_KM * 1000).toInt().coerceIn(0, 1000)
-    val etaDays: Double? get() = if (rate != null && rate > 0 && !finished) kmToNext / rate else null
+    val etaDays: Double? get() = if (rate != null && rate > 0 && !finished && daysOnRoad >= MIN_DAYS_FOR_ETA) kmToNext / rate else null
     val inactive: Boolean get() = (daysSinceLast ?: 0) >= INACTIVE_DAYS
     val available: List<Reward> get() = rewards.filter { !it.redeemed && total >= it.km }
     val nextReward: Reward? get() = rewards.filter { !it.redeemed && it.km > total }.minByOrNull { it.km }
@@ -62,6 +78,7 @@ class Snapshot(
         return when {
             finished -> "Has llegado al final del viaje."
             rate == null -> "Apunta tus primeros kilómetros para calcular la llegada."
+            daysOnRoad < MIN_DAYS_FOR_ETA -> "Cuando lleves $MIN_DAYS_FOR_ETA días de camino calcularé cuándo llegarás a $target."
             eta == null -> "Sin ritmo en los últimos días: camina un poco para estimar la llegada."
             else -> "A tu ritmo (${Fmt.km(rate)} km/día) llegarás a $target en ${Fmt.days(eta)}."
         }
@@ -106,21 +123,33 @@ class Store(context: Context) {
 
     fun lastEntry(): Entry? = entries().lastOrNull()
 
-    fun add(km: Double, now: Long = System.currentTimeMillis()): AddResult {
+    /**
+     * Suma km. [day] (días desde 1970, como [epochDay]) sirve para apuntarlos en un día pasado;
+     * sin él, o si es hoy, cuentan como de ahora mismo.
+     */
+    fun add(km: Double, now: Long = System.currentTimeMillis(), day: Long? = null): AddResult {
         val list = entries()
         var base = baseKm()
         val before = r2(base + list.sumOf { it.km })
-        list.add(Entry(now, km))
+        val pastDay = day != null && day < epochDay(now)
+        val t = if (pastDay) {
+            LocalDate.ofEpochDay(day!!).atTime(LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        } else {
+            now
+        }
+        list.add(Entry(t, km, dated = pastDay))
         while (list.size > MAX_ENTRIES) base += list.removeAt(0).km
         val after = r2(before + km)
 
         val e = p.edit()
             .putString("base", base.toString())
             .putString("entries", entriesJson(list).toString())
-        if (p.getLong("startedAt", 0L) == 0L) e.putLong("startedAt", now)
+        val started = p.getLong("startedAt", 0L)
+        if (started == 0L || t < started) e.putLong("startedAt", t)
         val zb = Route.zoneIndexFor(before)
         val za = Route.zoneIndexFor(after)
-        if (za > zb) e.putInt("zoneIdx", za).putLong("zoneDay", epochDay(now))
+        if (za > zb) e.putInt("zoneIdx", za).putLong("zoneDay", epochDay(now)).putInt("celebrate", za)
+        if (before < Route.TOTAL_KM && after >= Route.TOTAL_KM) e.putInt("celebrate", Route.zones.size)
         e.commit()
 
         val unlocked = rewards().filter { !it.redeemed && it.km > before && it.km <= after }
@@ -135,11 +164,29 @@ class Store(context: Context) {
         return removed
     }
 
+    /**
+     * Zona nueva que aún no se ha celebrado en la app (también si se llegó desde el widget).
+     * Devuelve su índice, o [Route.zones].size si se acaba de terminar el viaje; null si no hay nada.
+     */
+    fun pendingCelebration(): Int? {
+        val c = p.getInt("celebrate", -1)
+        if (c <= 0) return null
+        val total = total()
+        val still = if (c >= Route.zones.size) total >= Route.TOTAL_KM else Route.zoneIndexFor(total) >= c
+        if (!still) {
+            clearCelebration()
+            return null
+        }
+        return c
+    }
+
+    fun clearCelebration() { p.edit().remove("celebrate").commit() }
+
     fun reset() {
         val rw = rewards().onEach { it.redeemedAt = 0L }
         p.edit()
             .remove("base").remove("entries").remove("startedAt")
-            .remove("zoneIdx").remove("zoneDay")
+            .remove("zoneIdx").remove("zoneDay").remove("celebrate")
             .commit()
         saveRewards(reassign(rw, 0.0))
     }
@@ -154,7 +201,29 @@ class Store(context: Context) {
             saveRewards(d)
             return d
         }
-        return parseRewards(s).sortedBy { it.order }.toMutableList()
+        val list = parseRewards(s).sortedBy { it.order }.toMutableList()
+        if (!p.getBoolean("rewardsFixedV1", false)) migrateFixed(list)
+        return list
+    }
+
+    /**
+     * Las versiones anteriores no tenían premios fijos. Marca como fijos los de serie ligados a un
+     * lugar o al final del viaje y, si el orden sorpresa ya los había movido, los devuelve a su sitio.
+     */
+    private fun migrateFixed(list: MutableList<Reward>) {
+        val total = total()
+        for (d in Route.defaultRewards().filter { it.fixed }) {
+            val r = list.find { it.id == d.id && it.name == d.name } ?: continue
+            r.fixed = true
+            if (r.km != d.km && r.km > total) {
+                list.find { it !== r && it.km == d.km && it.km > total && !it.fixed }?.let { other ->
+                    other.km = r.km
+                    r.km = d.km
+                }
+            }
+        }
+        p.edit().putBoolean("rewardsFixedV1", true).commit()
+        saveRewards(list)
     }
 
     /** Guarda la lista tal cual viene: su posición pasa a ser el orden. */
@@ -179,23 +248,23 @@ class Store(context: Context) {
 
     /**
      * Añade un premio con su propio hito, en el tramo más largo que queda por recorrer.
-     * En orden de lista se coloca donde le toca por ese hito, así ningún otro premio cambia;
-     * en orden sorpresa va antes del último (el gran premio sigue al final).
+     * Se coloca en la lista donde le toca por ese hito, así ningún otro premio cambia.
+     * En orden sorpresa, además, entra en el sorteo.
      */
     fun addReward(name: String) {
         val list = rewards()
         val total = total()
         val reward = Reward(System.currentTimeMillis(), name, newSlotKm(list, total))
-        val last = (list.size - 1).coerceAtLeast(0)
-        val at = if (rewardsRandom()) last else list.indexOfFirst { it.km > reward.km }.let { if (it < 0) list.size else it }.coerceAtMost(last)
+        val at = list.indexOfFirst { it.km > reward.km }.let { if (it < 0) list.size else it }
         list.add(at, reward)
         saveRewards(if (rewardsRandom()) reassign(list, total) else list)
     }
 
-    fun renameReward(id: Long, name: String, redeemed: Boolean) {
+    fun renameReward(id: Long, name: String, redeemed: Boolean, fixed: Boolean? = null) {
         val list = rewards()
         list.find { it.id == id }?.let {
             it.name = name
+            if (fixed != null) it.fixed = fixed
             it.redeemedAt = when {
                 !redeemed -> 0L
                 it.redeemedAt != 0L -> it.redeemedAt
@@ -221,19 +290,15 @@ class Store(context: Context) {
 
     /**
      * Reparte los puntos de desbloqueo que aún no se han alcanzado entre los premios pendientes:
-     * en el orden de la lista o, en modo aleatorio, barajados (el último de la lista, al final).
-     * Los premios ya alcanzados no se tocan.
+     * en el orden de la lista o, en orden sorpresa, barajados. En orden sorpresa los premios fijos
+     * se quedan donde están. Los premios ya alcanzados no se tocan nunca.
      */
     private fun reassign(list: MutableList<Reward>, total: Double): MutableList<Reward> {
-        val pending = list.filter { it.km > total }
+        val random = rewardsRandom()
+        val pending = list.filter { it.km > total && !(random && it.fixed) }
         if (pending.size < 2) return list
         val slots = pending.map { it.km }.sorted()
-        val targets = if (rewardsRandom()) {
-            val last = list.last()
-            if (last in pending) (pending - last).shuffled() + last else pending.shuffled()
-        } else {
-            pending
-        }
+        val targets = if (random) pending.shuffled() else pending
         targets.forEachIndexed { i, r -> r.km = slots[i] }
         return list
     }
@@ -252,6 +317,22 @@ class Store(context: Context) {
     fun city(): Sun.City = Sun.cities[cityIndex()]
     fun setCity(i: Int) { p.edit().putInt("city", i).commit() }
 
+    /** Tema de la app: 0 = como el sistema, 1 = claro, 2 = oscuro. */
+    fun theme(): Int = p.getInt("theme", 0).coerceIn(0, 2)
+    fun setTheme(t: Int) { p.edit().putInt("theme", t).commit() }
+
+    /** Carpeta (árbol SAF) de la copia automática, o null si está desactivada. */
+    fun autoBackupFolder(): String? = p.getString("autoBackupUri", null)
+    fun setAutoBackupFolder(uri: String?) {
+        p.edit().apply { if (uri == null) remove("autoBackupUri") else putString("autoBackupUri", uri) }
+            .remove("autoBackupAt").remove("autoBackupFailed").commit()
+    }
+    fun autoBackupAt(): Long = p.getLong("autoBackupAt", 0L)
+    fun autoBackupFailed(): Boolean = p.getBoolean("autoBackupFailed", false)
+    fun setAutoBackupResult(ok: Boolean, now: Long = System.currentTimeMillis()) {
+        p.edit().apply { if (ok) putLong("autoBackupAt", now) }.putBoolean("autoBackupFailed", !ok).commit()
+    }
+
     // ---------- Resumen para la pantalla y el widget ----------
 
     fun snapshot(now: Long = System.currentTimeMillis()): Snapshot {
@@ -262,6 +343,7 @@ class Store(context: Context) {
         val end = Route.endKm(idx)
         val progress = ((total - zone.startKm) / (end - zone.startKm)).toFloat().coerceIn(0f, 1f)
         val today = epochDay(now)
+        val started = p.getLong("startedAt", 0L)
         val newZoneToday = idx > 0 && p.getInt("zoneIdx", -1) == idx && p.getLong("zoneDay", -1L) == today
         return Snapshot(
             total = total,
@@ -271,8 +353,9 @@ class Store(context: Context) {
             kmToNext = (end - total).coerceAtLeast(0.0),
             rate = rate(list, today),
             newZoneToday = newZoneToday,
-            daysSinceLast = list.lastOrNull()?.let { today - epochDay(it.t) },
+            daysSinceLast = list.maxOfOrNull { it.t }?.let { today - epochDay(it) },
             todayKm = r2(list.filter { epochDay(it.t) == today }.sumOf { it.km }),
+            daysOnRoad = if (started == 0L) 0 else (today - epochDay(started) + 1).coerceAtLeast(1),
             rewards = rewards(),
         )
     }
@@ -320,25 +403,29 @@ class Store(context: Context) {
             .putLong("zoneDay", o.optLong("zoneDay", -1L))
             .putInt("city", o.optInt("city", 0))
             .putBoolean("rewardsRandom", o.optBoolean("rewardsRandom", false))
-        o.optJSONArray("rewards")?.let { e.putString("rewards", it.toString()) }
+        o.optJSONArray("rewards")?.let {
+            e.putString("rewards", it.toString())
+            e.putBoolean("rewardsFixedV1", it.length() > 0 && it.getJSONObject(0).has("fixed"))
+        }
+        e.remove("celebrate")
         e.commit()
     }
 
     // ---------- JSON ----------
 
     private fun entriesJson(list: List<Entry>) = JSONArray().apply {
-        list.forEach { put(JSONObject().put("t", it.t).put("km", it.km)) }
+        list.forEach { e -> put(JSONObject().put("t", e.t).put("km", e.km).apply { if (e.dated) put("d", true) }) }
     }
 
     private fun parseEntries(s: String?): MutableList<Entry> {
         if (s.isNullOrEmpty()) return mutableListOf()
         val a = JSONArray(s)
-        return MutableList(a.length()) { i -> a.getJSONObject(i).let { Entry(it.getLong("t"), it.getDouble("km")) } }
+        return MutableList(a.length()) { i -> a.getJSONObject(i).let { Entry(it.getLong("t"), it.getDouble("km"), it.optBoolean("d", false)) } }
     }
 
     private fun rewardsJson(list: List<Reward>) = JSONArray().apply {
         list.forEach {
-            put(JSONObject().put("id", it.id).put("name", it.name).put("km", it.km).put("redeemedAt", it.redeemedAt).put("order", it.order))
+            put(JSONObject().put("id", it.id).put("name", it.name).put("km", it.km).put("redeemedAt", it.redeemedAt).put("order", it.order).put("fixed", it.fixed))
         }
     }
 
@@ -346,7 +433,7 @@ class Store(context: Context) {
         val a = JSONArray(s)
         return MutableList(a.length()) { i ->
             a.getJSONObject(i).let {
-                Reward(it.getLong("id"), it.getString("name"), it.getDouble("km"), it.optLong("redeemedAt", 0L), it.optInt("order", i))
+                Reward(it.getLong("id"), it.getString("name"), it.getDouble("km"), it.optLong("redeemedAt", 0L), it.optInt("order", i), it.optBoolean("fixed", false))
             }
         }
     }
