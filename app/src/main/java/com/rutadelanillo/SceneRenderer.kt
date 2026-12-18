@@ -1,5 +1,6 @@
 package com.rutadelanillo
 
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,9 +13,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 fun rgb(v: Int): Int = v or 0xFF000000.toInt()
@@ -52,6 +57,12 @@ class SceneRenderer {
     private val gy: Float get() = h * 0.76f
     private val py: Float get() = h * 0.875f
 
+    /** Color del horizonte: las capas lejanas se funden con él (perspectiva atmosférica). */
+    private var horizon = Color.WHITE
+    /** De dónde viene la luz: del sol por el día y de la luna (a la derecha) por la noche. */
+    private var lightLeft = true
+    private var kind = Kind.SHIRE
+
     /** Luces (ventanas, lava, faroles…) que se pintan encima de la oscuridad nocturna. */
     private val emissive = ArrayList<Pair<Boolean, (Canvas, Float) -> Unit>>()
 
@@ -60,7 +71,9 @@ class SceneRenderer {
         h = height
         emissive.clear()
         val kind = zone.kind
+        this.kind = kind
         val light = Light(sun.elevation)
+        lightLeft = sun.elevation > -4 && sun.hourAngle < 0
 
         drawSky(c, kind, light, sun, zone.index)
 
@@ -95,6 +108,14 @@ class SceneRenderer {
                 f(c, a)
             }
         }
+        // Viñeteado suave
+        reset()
+        p.alpha = 255
+        p.shader = RadialGradient(
+            w * 0.5f, h * 0.45f, max(w, h) * 0.75f,
+            intArrayOf(0, 0, withAlpha(Color.BLACK, 0.28f)), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+        )
+        c.drawRect(0f, 0f, w, h, p)
         reset()
     }
 
@@ -112,6 +133,8 @@ class SceneRenderer {
     private fun drawSky(c: Canvas, kind: Kind, l: Light, sun: Sun.Info, seed: Int) {
         reset()
         if (kind == Kind.CAVE) {
+            horizon = rgb(0x2C2833)
+            p.alpha = 255
             p.shader = RadialGradient(w * 0.5f, h * 0.45f, w * 0.7f, rgb(0x2C2833), rgb(0x0E0C12), Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, p)
             p.shader = null
@@ -125,8 +148,22 @@ class SceneRenderer {
             top = mix(top, tint, ts * (0.5f + 0.5f * l.day))
             bot = mix(bot, tint, ts)
         }
-        p.shader = LinearGradient(0f, 0f, 0f, h * 0.8f, top, bot, Shader.TileMode.CLAMP)
+        horizon = bot
+        val midSky = mix(mix(top, bot, 0.55f), Color.WHITE, 0.04f * l.day)
+        p.alpha = 255
+        p.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.8f, intArrayOf(top, midSky, bot), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+        )
         c.drawRect(0f, 0f, w, h, p)
+        p.shader = null
+        // Resplandor del horizonte
+        p.alpha = 255
+        p.shader = LinearGradient(
+            0f, h * 0.4f, 0f, h * 0.78f,
+            intArrayOf(withAlpha(bot, 0f), withAlpha(mix(bot, Color.WHITE, 0.35f), 0.35f + 0.3f * l.twilight)),
+            null, Shader.TileMode.CLAMP,
+        )
+        c.drawRect(0f, h * 0.4f, w, h * 0.78f, p)
         p.shader = null
 
         // Estrellas
@@ -177,17 +214,25 @@ class SceneRenderer {
 
     private fun clouds(c: Canvas, seed: Int, color: Int, a: Float) {
         val r = Random(seed * 31 + 5)
-        path.reset()
+        val shade = mix(color, rgb(0x7D8CA8), 0.45f)
         repeat(3) {
             val cx = r.nextFloat() * w
             val cy = h * (0.1f + r.nextFloat() * 0.25f)
             val s = h * (0.05f + r.nextFloat() * 0.04f)
-            path.addCircle(cx, cy, s, Path.Direction.CW)
-            path.addCircle(cx + s * 1.1f, cy + s * 0.2f, s * 0.8f, Path.Direction.CW)
-            path.addCircle(cx - s * 1.1f, cy + s * 0.25f, s * 0.7f, Path.Direction.CW)
-            path.addRect(cx - s * 1.1f, cy + s * 0.2f, cx + s * 1.1f, cy + s * 0.8f, Path.Direction.CW)
+            path.reset()
+            for (k in 0..6) {
+                val big = 1f - abs(k - 3) / 3f
+                val rad = s * (0.45f + 0.55f * big) * rr(r, 0.85f, 1.1f)
+                path.addCircle(cx + (k - 3) * s * 0.55f, cy - rad * 0.35f + s * 0.2f, rad, Path.Direction.CW)
+            }
+            path.addRect(cx - s * 1.7f, cy, cx + s * 1.7f, cy + s * 0.45f, Path.Direction.CW)
+            reset()
+            p.maskFilter = BlurMaskFilter(s * 0.12f, BlurMaskFilter.Blur.NORMAL)
+            p.alpha = 255
+            p.shader = LinearGradient(0f, cy - s * 1.1f, 0f, cy + s * 0.5f, withAlpha(color, a), withAlpha(shade, a), Shader.TileMode.CLAMP)
+            c.drawPath(path, p)
+            reset()
         }
-        fillPath(c, path, withAlpha(color, a))
     }
 
     // ------------------------------------------------------------------ paisajes
@@ -282,9 +327,12 @@ class SceneRenderer {
             Kind.HILLTOP -> {
                 ridge(c, rgb(0x93AC80), h * 0.6f, h * 0.05f, 61, 1.4f)
                 reset()
-                p.color = rgb(0x8F9E5A)
                 rect.set(w * 0.3f, h * 0.3f, w * 1.0f, h * 1.3f)
+                p.alpha = 255
+                p.shader = RadialGradient(w * (0.65f + litSide * 0.12f), h * 0.32f, w * 0.55f,
+                    rgb(0xA3B26A), rgb(0x6E7D42), Shader.TileMode.CLAMP)
                 c.drawOval(rect, p)
+                p.shader = null
                 val cx = w * 0.65f
                 for (i in 0 until 7) {
                     val ang = Math.PI * (0.1 + i * 0.8 / 6)
@@ -328,11 +376,11 @@ class SceneRenderer {
                 path.reset()
                 path.moveTo(0f, h * 0.15f); path.lineTo(w * 0.2f, h * 0.3f); path.lineTo(w * 0.28f, h * 0.55f)
                 path.lineTo(w * 0.33f, h); path.lineTo(0f, h); path.close()
-                fillPath(c, path, rgb(0x5F7060))
+                fillShaded(c, path, rgb(0x5F7060), h * 0.15f, gy)
                 path.reset()
                 path.moveTo(w, h * 0.12f); path.lineTo(w * 0.8f, h * 0.28f); path.lineTo(w * 0.72f, h * 0.5f)
                 path.lineTo(w * 0.66f, h); path.lineTo(w, h); path.close()
-                fillPath(c, path, rgb(0x5A6B5C))
+                fillShaded(c, path, rgb(0x5A6B5C), h * 0.12f, gy)
                 waterfall(c, w * 0.12f, w * 0.145f, h * 0.22f, gy)
                 waterfall(c, w * 0.855f, w * 0.878f, h * 0.2f, gy)
                 ground(c, rgb(0x5F9150))
@@ -360,17 +408,7 @@ class SceneRenderer {
 
             Kind.SNOW -> {
                 peaks(c, rgb(0xA9B4C2), h * 0.55f, h * 0.3f, 3, 111, snow = true)
-                path.reset()
-                path.moveTo(-0.05f * w, gy); path.lineTo(w * 0.35f, h * 0.16f); path.lineTo(w * 0.42f, h * 0.1f)
-                path.lineTo(w * 0.5f, h * 0.17f); path.lineTo(w * 1.05f, gy); path.lineTo(w * 1.05f, h)
-                path.lineTo(-0.05f * w, h); path.close()
-                fillPath(c, path, rgb(0x8F9BAE))
-                path.reset()
-                val cap = floatArrayOf(0.35f, 0.16f, 0.42f, 0.10f, 0.5f, 0.17f, 0.62f, 0.30f, 0.53f, 0.27f, 0.46f, 0.34f, 0.38f, 0.28f, 0.25f, 0.31f)
-                path.moveTo(w * cap[0], h * cap[1])
-                for (i in 2 until cap.size step 2) path.lineTo(w * cap[i], h * cap[i + 1])
-                path.close()
-                fillPath(c, path, rgb(0xF2F6FA))
+                peaks(c, rgb(0x8F9BAE), gy + h * 0.02f, h * 0.68f, 1, 117, snow = true, widthScale = 0.55f, centered = true)
                 ridge(c, rgb(0xE6ECF2), gy, h * 0.02f, 112, 2f)
                 repeat(6) {
                     val x = rr(r, 0f, w)
@@ -397,6 +435,7 @@ class SceneRenderer {
                 path.reset()
                 path.moveTo(w * 0.55f, 0f); path.lineTo(w * 0.62f, 0f); path.lineTo(w * 0.72f, gy); path.lineTo(w * 0.47f, gy); path.close()
                 reset()
+                p.alpha = 255
                 p.shader = LinearGradient(0f, 0f, 0f, gy, withAlpha(rgb(0xBFD8FF), 0.22f), withAlpha(rgb(0xBFD8FF), 0f), Shader.TileMode.CLAMP)
                 c.drawPath(path, p)
                 p.shader = null
@@ -466,11 +505,11 @@ class SceneRenderer {
                 path.reset()
                 path.moveTo(0f, h * 0.2f); path.lineTo(w * 0.12f, h * 0.24f); path.lineTo(w * 0.3f, h * 0.27f)
                 path.lineTo(w * 0.38f, h * 0.3f); path.lineTo(w * 0.38f, h); path.lineTo(0f, h); path.close()
-                fillPath(c, path, rgb(0x6E7478))
+                fillShaded(c, path, rgb(0x6E7478), h * 0.2f, gy)
                 path.reset()
                 path.moveTo(w, h * 0.21f); path.lineTo(w * 0.88f, h * 0.24f); path.lineTo(w * 0.7f, h * 0.27f)
                 path.lineTo(w * 0.62f, h * 0.3f); path.lineTo(w * 0.62f, h); path.lineTo(w, h); path.close()
-                fillPath(c, path, rgb(0x656B70))
+                fillShaded(c, path, rgb(0x656B70), h * 0.2f, gy)
                 waterfall(c, w * 0.38f, w * 0.62f, h * 0.3f, gy)
                 reset()
                 path.reset()
@@ -525,7 +564,7 @@ class SceneRenderer {
                 path.moveTo(w * 0.25f, gy); path.lineTo(w * 0.55f, h * 0.3f); path.lineTo(w * 0.62f, h * 0.22f)
                 path.lineTo(w * 0.7f, h * 0.28f); path.lineTo(w * 1.05f, gy); path.lineTo(w * 1.05f, h)
                 path.lineTo(w * 0.25f, h); path.close()
-                fillPath(c, path, rgb(0x3C3842))
+                fillShaded(c, path, rgb(0x3C3842), h * 0.22f, gy)
                 reset()
                 p.color = rgb(0x24212A)
                 c.drawRect(w * 0.615f, h * 0.06f, w * 0.665f, h * 0.3f, p)
@@ -556,7 +595,7 @@ class SceneRenderer {
                 path.reset()
                 path.moveTo(w * 0.62f, h * 0.66f); path.lineTo(w * 0.76f, h * 0.36f); path.lineTo(w * 0.8f, h * 0.36f)
                 path.lineTo(w * 0.94f, h * 0.66f); path.close()
-                fillPath(c, path, rgb(0x2E2222))
+                fillShaded(c, path, rgb(0x3A2A28), h * 0.36f, h * 0.66f)
                 emit(true) { cv, a -> halo(cv, w * 0.78f, h * 0.36f, h * 0.12f, rgb(0xFF5A1A), a * 0.7f) }
                 ground(c, rgb(0x574842), h * 0.66f)
                 repeat(5) { crack(c, r, rr(r, 0f, w * 0.7f), h * rr(r, 0.7f, 0.97f), w * rr(r, 0.15f, 0.3f)) }
@@ -573,7 +612,7 @@ class SceneRenderer {
                 path.reset()
                 path.moveTo(w * 0.08f, gy); path.lineTo(w * 0.4f, h * 0.2f); path.lineTo(w * 0.6f, h * 0.2f)
                 path.lineTo(w * 0.92f, gy); path.lineTo(w * 0.92f, h); path.lineTo(w * 0.08f, h); path.close()
-                fillPath(c, path, rgb(0x2F2525))
+                fillShaded(c, path, rgb(0x3A2C2A), h * 0.2f, gy)
                 path.reset()
                 path.moveTo(w * 0.5f, h * 0.2f); path.lineTo(w * 0.6f, h * 0.2f); path.lineTo(w * 0.92f, gy); path.lineTo(w * 0.6f, gy); path.close()
                 fillPath(c, path, withAlpha(Color.BLACK, 0.18f))
@@ -619,8 +658,13 @@ class SceneRenderer {
         path.lineTo(x + s * 0.21f, foot - s * 0.15f)
         path.quadTo(x + s * 0.21f, foot - s * 0.5f, x + s * 0.13f, foot - s * 0.8f)
         path.close()
-        p.color = cloak
+        p.alpha = 255
+        p.shader = LinearGradient(x - s * 0.27f, 0f, x + s * 0.21f, 0f,
+            if (lightLeft) mix(cloak, Color.WHITE, 0.18f) else mix(cloak, Color.BLACK, 0.3f),
+            if (lightLeft) mix(cloak, Color.BLACK, 0.3f) else mix(cloak, Color.WHITE, 0.18f), Shader.TileMode.CLAMP)
         c.drawPath(path, p)
+        p.shader = null
+        p.color = cloak
         // Capucha y cara en sombra
         c.drawCircle(x + s * 0.01f, foot - s * 0.86f, s * 0.15f, p)
         p.color = rgb(0x2A2420)
@@ -638,15 +682,65 @@ class SceneRenderer {
     private fun reset() {
         p.shader = null
         p.xfermode = null
+        p.maskFilter = null
+        p.alpha = 255 // los degradados se multiplican por la opacidad de la pintura
         p.style = Paint.Style.FILL
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 1f
     }
 
+    // ------------------------------------------------------------------ ruido y atmósfera
+
+    private fun hash(i: Int, seed: Int): Float {
+        var n = i * 374761393 + seed * 668265263
+        n = (n xor (n ushr 13)) * 1274126177
+        n = n xor (n ushr 16)
+        return (n and 0x7fffffff) / 1073741823.5f - 1f
+    }
+
+    private fun noise1(x: Float, seed: Int): Float {
+        val i = floor(x).toInt()
+        val f = x - i
+        val u = f * f * (3f - 2f * f)
+        val a = hash(i, seed)
+        return a + (hash(i + 1, seed) - a) * u
+    }
+
+    /** Ruido fractal en [-1, 1] aprox.: bordes naturales para crestas, nieve y orillas. */
+    private fun fbm(x: Float, seed: Int, octaves: Int = 5): Float {
+        var amp = 0.5f
+        var fr = 1f
+        var sum = 0f
+        for (o in 0 until octaves) {
+            sum += amp * noise1(x * fr, seed + o * 1013)
+            fr *= 2.03f
+            amp *= 0.5f
+        }
+        return sum
+    }
+
+    /** Aclara hacia el color del horizonte lo que está lejos (más arriba en el dibujo). */
+    private fun hazed(color: Int, y: Float): Int {
+        val depth = ((gy - y) / (gy - h * 0.3f)).coerceIn(0f, 1f)
+        return mix(color, horizon, depth * 0.6f)
+    }
+
+    /** Lado iluminado: -1 izquierda, 1 derecha. */
+    private val litSide: Float get() = if (lightLeft) -1f else 1f
+
     private fun rr(r: Random, a: Float, b: Float) = a + r.nextFloat() * (b - a)
 
     private fun emit(always: Boolean, f: (Canvas, Float) -> Unit) {
         emissive.add(always to f)
+    }
+
+    /** Relleno con luz arriba y sombra abajo, y algo de bruma si está lejos. */
+    private fun fillShaded(c: Canvas, pth: Path, color: Int, yTop: Float, yBottom: Float) {
+        reset()
+        p.shader = LinearGradient(0f, yTop, 0f, yBottom,
+            hazed(mix(color, Color.WHITE, 0.12f), yTop), mix(color, Color.BLACK, 0.25f), Shader.TileMode.CLAMP)
+        c.drawPath(pth, p)
+        p.shader = null
     }
 
     private fun fillPath(c: Canvas, pth: Path, color: Int) {
@@ -658,6 +752,7 @@ class SceneRenderer {
     private fun halo(c: Canvas, x: Float, y: Float, r: Float, color: Int, a: Float) {
         if (r <= 0f || a <= 0f) return
         p.style = Paint.Style.FILL
+        p.alpha = 255
         p.shader = RadialGradient(x, y, r, withAlpha(color, a), withAlpha(color, 0f), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, p)
         p.shader = null
@@ -667,67 +762,176 @@ class SceneRenderer {
         val r = Random(seed)
         val a = rr(r, 0f, 6.28f)
         val b = rr(r, 0f, 6.28f)
-        val d = rr(r, 0f, 6.28f)
         path.reset()
         path.moveTo(0f, h)
-        val n = 60
+        val n = 120
+        var minY = baseY
         for (i in 0..n) {
             val t = i / n.toFloat()
             val y = baseY - amp * (0.55f * sin(t * waves * 6.283f + a) +
-                0.3f * sin(t * waves * 2.3f * 6.283f + b) +
-                0.15f * sin(t * waves * 5.1f * 6.283f + d))
+                0.25f * sin(t * waves * 2.3f * 6.283f + b) +
+                0.5f * fbm(t * waves * 4f, seed))
+            minY = min(minY, y)
             path.lineTo(t * w, y)
         }
         path.lineTo(w, h)
         path.close()
-        fillPath(c, path, color)
+        reset()
+        p.alpha = 255
+        p.shader = LinearGradient(
+            0f, minY, 0f, baseY + (h - baseY) * 0.5f,
+            hazed(mix(color, Color.WHITE, 0.07f), baseY), hazed(mix(color, Color.BLACK, 0.2f), baseY + amp),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawPath(path, p)
+        p.shader = null
     }
 
-    private fun peaks(c: Canvas, color: Int, baseY: Float, height: Float, count: Int, seed: Int, snow: Boolean = false) {
+    private fun peaks(
+        c: Canvas, color: Int, baseY: Float, height: Float, count: Int, seed: Int,
+        snow: Boolean = false, widthScale: Float = 1f, centered: Boolean = false,
+    ) {
         val r = Random(seed)
         val slot = w / count
+        val cxs = FloatArray(count)
+        val phs = FloatArray(count)
+        val halves = FloatArray(count)
         for (i in 0 until count) {
-            val cx = slot * (i + 0.5f) + rr(r, -0.3f, 0.3f) * slot
-            val ph = height * rr(r, 0.65f, 1f)
-            val half = slot * rr(r, 0.75f, 1.2f)
-            val top = baseY - ph
-            path.reset()
-            path.moveTo(cx - half, h)
-            path.lineTo(cx - half, baseY)
-            path.lineTo(cx - half * 0.3f, baseY - ph * 0.65f)
-            path.lineTo(cx, top)
-            path.lineTo(cx + half * 0.35f, baseY - ph * 0.6f)
-            path.lineTo(cx + half, baseY)
-            path.lineTo(cx + half, h)
-            path.close()
-            fillPath(c, path, color)
-            path.reset()
-            path.moveTo(cx, top)
-            path.lineTo(cx + half * 0.35f, baseY - ph * 0.6f)
-            path.lineTo(cx + half, baseY)
-            path.lineTo(cx + half * 0.15f, baseY)
-            path.close()
-            fillPath(c, path, withAlpha(Color.BLACK, 0.12f))
-            if (snow) {
-                path.reset()
-                path.moveTo(cx, top)
-                path.lineTo(cx - half * 0.15f, baseY - ph * 0.825f)
-                path.lineTo(cx - half * 0.05f, baseY - ph * 0.77f)
-                path.lineTo(cx + half * 0.05f, baseY - ph * 0.83f)
-                path.lineTo(cx + half * 0.175f, baseY - ph * 0.8f)
-                path.close()
-                fillPath(c, path, rgb(0xF4F7FA))
+            cxs[i] = slot * (i + 0.5f) + rr(r, -0.3f, 0.3f) * slot * (if (centered) 0.15f else 1f)
+            phs[i] = height * (if (centered) 1f else rr(r, 0.65f, 1f))
+            halves[i] = slot * rr(r, 0.75f, 1.2f) * widthScale
+        }
+        // Silueta con crestas irregulares
+        val n = 180
+        val ys = FloatArray(n + 1)
+        for (i in 0..n) {
+            val x = i * w / n
+            var top = baseY
+            for (k in 0 until count) {
+                val d = abs(x - cxs[k]) / halves[k]
+                if (d < 1f) top = min(top, baseY - phs[k] * (1f - d).pow(1.2f))
             }
+            val elev = (baseY - top) / height
+            ys[i] = (top + fbm(x / w * 14f, seed) * height * 0.12f * elev).coerceAtMost(baseY)
+        }
+        fun sil(x: Float): Float {
+            val fx = (x / w * n).coerceIn(0f, n.toFloat())
+            val i = fx.toInt().coerceAtMost(n - 1)
+            return ys[i] + (ys[i + 1] - ys[i]) * (fx - i)
+        }
+        path.reset()
+        path.moveTo(0f, h)
+        for (i in 0..n) path.lineTo(i * w / n, ys[i])
+        path.lineTo(w, h)
+        path.close()
+        val body = hazed(color, baseY - height * 0.5f)
+        reset()
+        p.alpha = 255
+        p.shader = LinearGradient(
+            0f, baseY - height, 0f, baseY + (h - baseY) * 0.4f,
+            mix(body, Color.WHITE, 0.1f), mix(body, Color.BLACK, 0.15f), Shader.TileMode.CLAMP,
+        )
+        c.drawPath(path, p)
+        p.shader = null
+
+        // Nieve con borde irregular
+        if (snow) {
+            for (k in 0 until count) {
+                val apex = baseY - phs[k]
+                val line = apex + phs[k] * 0.34f
+                val x0 = cxs[k] - halves[k] * 0.55f
+                val x1 = cxs[k] + halves[k] * 0.55f
+                val steps = 40
+                path.reset()
+                for (j in 0..steps) {
+                    val x = x0 + (x1 - x0) * j / steps
+                    if (j == 0) path.moveTo(x, sil(x)) else path.lineTo(x, sil(x))
+                }
+                for (j in steps downTo 0) {
+                    val x = x0 + (x1 - x0) * j / steps
+                    path.lineTo(x, max(sil(x), line + fbm(x / w * 40f, seed + k * 7) * phs[k] * 0.2f))
+                }
+                path.close()
+                fillPath(c, path, hazed(rgb(0xF4F7FA), apex))
+            }
+        }
+
+        // Cara en sombra de cada pico (la contraria a la luz), hasta el valle con el vecino
+        val dir = -litSide
+        val step = w / n
+        for (k in 0 until count) {
+            val ax = cxs[k]
+            val ay = sil(ax)
+            if (ay < baseY - phs[k] - height * 0.05f) continue // otro pico más alto lo tapa
+            var x = ax
+            var xe = ax
+            var ye = ay
+            while (abs(x - ax) < halves[k]) {
+                x += dir * step
+                val y = sil(x)
+                if (y > ye) {
+                    ye = y
+                    xe = x
+                } else if (y < ye - height * 0.08f) {
+                    break // vuelve a subir: hemos pasado el valle
+                }
+            }
+            if (abs(xe - ax) < step * 3) continue
+            val gx = ax + (xe - ax) * 0.3f
+            val gyy = ye + (baseY - ye) * 0.5f
+            path.reset()
+            path.moveTo(ax, ay)
+            val steps = 30
+            for (j in 1..steps) {
+                val xx = ax + (xe - ax) * j / steps
+                path.lineTo(xx, sil(xx))
+            }
+            path.lineTo(gx, gyy)
+            for (j in steps downTo 0) {
+                val t = j / steps.toFloat()
+                path.lineTo(ax + (gx - ax) * t + fbm(t * 6f, seed + k) * halves[k] * 0.08f, ay + (gyy - ay) * t)
+            }
+            path.close()
+            fillPath(c, path, withAlpha(rgb(0x1A2340), 0.24f))
         }
     }
 
     private fun ground(c: Canvas, color: Int, y: Float = gy) {
         reset()
-        p.color = color
-        c.drawRect(0f, y, w, h, p)
-        p.shader = LinearGradient(0f, y, 0f, h, withAlpha(Color.WHITE, 0.08f), withAlpha(Color.BLACK, 0.12f), Shader.TileMode.CLAMP)
+        p.alpha = 255
+        p.shader = LinearGradient(0f, y, 0f, h, mix(color, Color.WHITE, 0.07f), mix(color, Color.BLACK, 0.25f), Shader.TileMode.CLAMP)
         c.drawRect(0f, y, w, h, p)
         p.shader = null
+        texture(c, color, y)
+    }
+
+    /** Textura del suelo según el paisaje: hierba, piedras, ceniza o nieve. */
+    private fun texture(c: Canvas, color: Int, y: Float) {
+        val r = Random((y * 31).toInt() + kind.ordinal * 7)
+        val grassy = kind !in setOf(Kind.SNOW, Kind.CAVE, Kind.ROCKS, Kind.FALLS, Kind.PASS, Kind.ASH, Kind.VOLCANO)
+        val n = (w / h * if (grassy) 150 else 90).toInt()
+        reset()
+        if (grassy) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = h * 0.0045f
+            repeat(n) {
+                val yy = rr(r, y + h * 0.01f, h)
+                val depth = (yy - y) / (h - y)
+                val len = h * (0.012f + 0.025f * depth) * rr(r, 0.6f, 1.2f)
+                val x = rr(r, 0f, w)
+                p.color = mix(color, if (r.nextBoolean()) Color.BLACK else rgb(0xEFF5C0), rr(r, 0.12f, 0.32f))
+                c.drawLine(x, yy, x + rr(r, -0.4f, 0.4f) * len, yy - len, p)
+            }
+        } else {
+            repeat(n) {
+                val yy = rr(r, y + h * 0.01f, h)
+                val depth = (yy - y) / (h - y)
+                val light = r.nextBoolean()
+                p.color = withAlpha(if (light) mix(color, Color.WHITE, 0.4f) else mix(color, Color.BLACK, 0.4f), rr(r, 0.35f, 0.7f))
+                c.drawCircle(rr(r, 0f, w), yy, h * (0.003f + 0.006f * depth) * rr(r, 0.6f, 1.4f), p)
+            }
+        }
+        reset()
     }
 
     private fun road(c: Canvas, color: Int) {
@@ -738,11 +942,37 @@ class SceneRenderer {
         path.lineTo(w, py + t * 1.1f)
         path.quadTo(w * 0.5f, py + t * 0.6f, 0f, py + t * 1.1f)
         path.close()
-        fillPath(c, path, color)
+        reset()
+        p.alpha = 255
+        p.shader = LinearGradient(0f, py - t * 1.4f, 0f, py + t * 1.1f, mix(color, Color.BLACK, 0.12f), mix(color, Color.WHITE, 0.12f), Shader.TileMode.CLAMP)
+        c.drawPath(path, p)
+        p.shader = null
+        // Grava y piedrecitas
+        val r = Random(kind.ordinal * 97 + 3)
+        c.save()
+        c.clipPath(path)
+        repeat((w / h * 45).toInt()) {
+            val light = r.nextBoolean()
+            p.color = withAlpha(if (light) mix(color, Color.WHITE, 0.45f) else mix(color, Color.BLACK, 0.35f), rr(r, 0.4f, 0.8f))
+            rect.set(0f, 0f, h * rr(r, 0.006f, 0.014f), h * rr(r, 0.003f, 0.007f))
+            rect.offset(rr(r, 0f, w), rr(r, py - t * 1.3f, py + t))
+            c.drawOval(rect, p)
+        }
+        c.restore()
+        // Borde superior en sombra
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = h * 0.004f
+        p.color = withAlpha(Color.BLACK, 0.15f)
+        path.reset()
+        path.moveTo(0f, py - t * 0.8f)
+        path.quadTo(w * 0.5f, py - t * 1.4f, w, py - t * 0.8f)
+        c.drawPath(path, p)
+        reset()
     }
 
     private fun mist(c: Canvas, y1: Float, y2: Float, a: Float) {
         reset()
+        p.alpha = 255
         p.shader = LinearGradient(
             0f, y1, 0f, y2,
             intArrayOf(withAlpha(Color.WHITE, 0f), withAlpha(Color.WHITE, a), withAlpha(Color.WHITE, 0f)),
@@ -754,22 +984,32 @@ class SceneRenderer {
 
     private fun water(c: Canvas, y1: Float, y2: Float, top: Int, bottom: Int, r: Random) {
         reset()
-        p.shader = LinearGradient(0f, y1, 0f, y2, top, bottom, Shader.TileMode.CLAMP)
+        // El agua refleja el horizonte arriba y se oscurece hacia la orilla cercana
+        p.alpha = 255
+        p.shader = LinearGradient(0f, y1, 0f, y2, mix(top, horizon, 0.45f), bottom, Shader.TileMode.CLAMP)
         c.drawRect(0f, y1, w, y2, p)
         p.shader = null
+        // Reflejo oscuro de la orilla de enfrente
+        p.alpha = 255
+        p.shader = LinearGradient(0f, y1, 0f, y1 + (y2 - y1) * 0.35f, withAlpha(Color.BLACK, 0.22f), withAlpha(Color.BLACK, 0f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, y1, w, y1 + (y2 - y1) * 0.35f, p)
+        p.shader = null
+        // Destellos
         p.style = Paint.Style.STROKE
-        p.strokeWidth = h * 0.006f
-        p.color = withAlpha(Color.WHITE, 0.4f)
-        repeat(14) {
+        repeat(26) {
+            val y = rr(r, y1 + (y2 - y1) * 0.15f, y2 - (y2 - y1) * 0.08f)
+            val depth = (y - y1) / (y2 - y1)
             val x = rr(r, 0f, w)
-            val y = rr(r, y1 + (y2 - y1) * 0.15f, y2 - (y2 - y1) * 0.1f)
-            c.drawLine(x, y, x + w * rr(r, 0.02f, 0.06f), y, p)
+            p.strokeWidth = h * (0.003f + 0.004f * depth)
+            p.color = withAlpha(Color.WHITE, rr(r, 0.2f, 0.5f))
+            c.drawLine(x, y, x + w * rr(r, 0.015f, 0.05f) * (0.5f + depth), y, p)
         }
         reset()
     }
 
     private fun waterfall(c: Canvas, x1: Float, x2: Float, y1: Float, y2: Float) {
         reset()
+        p.alpha = 255
         p.shader = LinearGradient(0f, y1, 0f, y2, withAlpha(Color.WHITE, 0.95f), withAlpha(rgb(0xBFDDF0), 0.85f), Shader.TileMode.CLAMP)
         c.drawRect(x1, y1, x2, y2, p)
         p.shader = null
@@ -785,15 +1025,42 @@ class SceneRenderer {
     }
 
     private fun roundTree(c: Canvas, x: Float, base: Float, s: Float, leaf: Int, trunk: Int = rgb(0x6B4A2E)) {
+        val r = Random((x * 7 + s * 13).toInt())
         reset()
-        p.color = trunk
-        c.drawRect(x - s * 0.06f, base - s * 0.5f, x + s * 0.06f, base, p)
-        p.color = leaf
-        c.drawCircle(x, base - s * 0.72f, s * 0.3f, p)
-        c.drawCircle(x - s * 0.22f, base - s * 0.55f, s * 0.22f, p)
-        c.drawCircle(x + s * 0.22f, base - s * 0.56f, s * 0.23f, p)
-        p.color = mix(leaf, Color.WHITE, 0.15f)
-        c.drawCircle(x - s * 0.08f, base - s * 0.82f, s * 0.12f, p)
+        // Sombra en el suelo
+        p.color = withAlpha(Color.BLACK, 0.18f)
+        rect.set(x - s * 0.38f, base - s * 0.04f, x + s * 0.38f, base + s * 0.05f)
+        rect.offset(-litSide * s * 0.08f, 0f)
+        c.drawOval(rect, p)
+        // Tronco con volumen
+        p.alpha = 255
+        p.shader = LinearGradient(x - s * 0.06f, 0f, x + s * 0.06f, 0f,
+            if (lightLeft) mix(trunk, Color.WHITE, 0.15f) else mix(trunk, Color.BLACK, 0.3f),
+            if (lightLeft) mix(trunk, Color.BLACK, 0.3f) else mix(trunk, Color.WHITE, 0.15f), Shader.TileMode.CLAMP)
+        path.reset()
+        path.moveTo(x - s * 0.075f, base)
+        path.lineTo(x - s * 0.04f, base - s * 0.55f)
+        path.lineTo(x + s * 0.04f, base - s * 0.55f)
+        path.lineTo(x + s * 0.075f, base)
+        path.close()
+        c.drawPath(path, p)
+        p.shader = null
+        // Copa: sombra, tono medio y luces
+        val cy = base - s * 0.66f
+        val rad = s * 0.36f
+        blobs(c, r, x, cy, rad, mix(leaf, Color.BLACK, 0.35f), 14, 1f)
+        blobs(c, r, x + litSide * rad * 0.12f, cy - rad * 0.1f, rad * 0.85f, leaf, 14, 0.9f)
+        blobs(c, r, x + litSide * rad * 0.32f, cy - rad * 0.32f, rad * 0.5f, mix(leaf, rgb(0xE8F0A0), 0.28f), 9, 0.8f)
+    }
+
+    /** Manchas de follaje agrupadas. */
+    private fun blobs(c: Canvas, r: Random, cx: Float, cy: Float, rad: Float, color: Int, n: Int, spread: Float) {
+        p.color = color
+        repeat(n) {
+            val ang = r.nextFloat() * 6.283f
+            val d = sqrt(r.nextFloat()) * rad * spread * 0.7f
+            c.drawCircle(cx + cos(ang) * d * 1.15f, cy + sin(ang) * d * 0.85f, rad * rr(r, 0.28f, 0.45f), p)
+        }
     }
 
     private fun hollyTree(c: Canvas, x: Float, base: Float, s: Float, r: Random) {
@@ -804,45 +1071,84 @@ class SceneRenderer {
     }
 
     private fun pine(c: Canvas, x: Float, base: Float, s: Float, color: Int) {
+        val r = Random((x * 11 + s * 3).toInt())
         reset()
-        p.color = rgb(0x5A3E28)
-        c.drawRect(x - s * 0.04f, base - s * 0.2f, x + s * 0.04f, base, p)
-        p.color = color
-        for (i in 0..2) {
-            val ty = base - s * (0.15f + i * 0.27f)
-            val hw = s * (0.28f - i * 0.07f)
+        p.color = rgb(0x4A3322)
+        c.drawRect(x - s * 0.035f, base - s * 0.25f, x + s * 0.035f, base, p)
+        val tiers = 5
+        for (i in 0 until tiers) {
+            val t = i / (tiers - 1f)
+            val by = base - s * (0.12f + t * 0.66f)
+            val hw = s * (0.3f - t * 0.2f)
+            val top = by - s * (0.3f - t * 0.05f)
             path.reset()
-            path.moveTo(x - hw, ty)
-            path.lineTo(x, ty - s * 0.42f)
-            path.lineTo(x + hw, ty)
+            path.moveTo(x, top)
+            val zig = 3
+            for (z in 1..zig) {
+                val f = z / zig.toFloat()
+                path.lineTo(x + hw * f * 0.82f, top + (by - top) * f - s * 0.02f)
+                path.lineTo(x + hw * f, top + (by - top) * f + s * 0.015f)
+            }
+            path.lineTo(x + hw * 0.5f, by - s * 0.01f)
+            path.lineTo(x, by + s * 0.02f)
+            path.lineTo(x - hw * 0.5f, by - s * 0.01f)
+            for (z in zig downTo 1) {
+                val f = z / zig.toFloat()
+                path.lineTo(x - hw * f, top + (by - top) * f + s * 0.015f)
+                path.lineTo(x - hw * f * 0.82f, top + (by - top) * f - s * 0.02f)
+            }
             path.close()
+            fillPath(c, path, color)
+            // Mitad en sombra
+            c.save()
+            if (lightLeft) c.clipRect(x, top - s, x + hw * 2, by + s) else c.clipRect(x - hw * 2, top - s, x, by + s)
+            p.color = withAlpha(Color.BLACK, 0.25f)
             c.drawPath(path, p)
+            c.restore()
+            // Brillos en el lado iluminado
+            p.color = withAlpha(mix(color, rgb(0xD8F0B0), 0.5f), 0.35f)
+            repeat(3) { c.drawCircle(x + litSide * hw * rr(r, 0.1f, 0.6f), top + (by - top) * rr(r, 0.45f, 0.9f), s * 0.018f, p) }
         }
     }
 
     private fun cypress(c: Canvas, x: Float, base: Float, s: Float, color: Int) {
+        val r = Random((x * 5 + s).toInt())
         reset()
         p.color = rgb(0x5A3E28)
         c.drawRect(x - s * 0.025f, base - s * 0.12f, x + s * 0.025f, base, p)
-        p.color = color
         rect.set(x - s * 0.11f, base - s, x + s * 0.11f, base - s * 0.08f)
+        p.alpha = 255
+        p.shader = LinearGradient(x - s * 0.11f, 0f, x + s * 0.11f, 0f,
+            if (lightLeft) mix(color, Color.WHITE, 0.15f) else mix(color, Color.BLACK, 0.3f),
+            if (lightLeft) mix(color, Color.BLACK, 0.3f) else mix(color, Color.WHITE, 0.15f), Shader.TileMode.CLAMP)
         c.drawOval(rect, p)
+        p.shader = null
+        p.color = withAlpha(mix(color, Color.BLACK, 0.4f), 0.5f)
+        repeat(10) {
+            val yy = base - s * rr(r, 0.15f, 0.9f)
+            c.drawCircle(x + s * rr(r, -0.07f, 0.07f), yy, s * 0.03f, p)
+        }
     }
 
     private fun mallorn(c: Canvas, x: Float, base: Float, s: Float, canopy: Int) {
+        val r = Random((x * 13 + s).toInt())
         reset()
-        p.color = rgb(0xCFCBC0)
+        p.alpha = 255
+        p.shader = LinearGradient(x - s * 0.045f, 0f, x + s * 0.045f, 0f,
+            if (lightLeft) rgb(0xE6E3DA) else rgb(0x9C978B), if (lightLeft) rgb(0x9C978B) else rgb(0xE6E3DA), Shader.TileMode.CLAMP)
         c.drawRect(x - s * 0.045f, base - s * 0.85f, x + s * 0.045f, base, p)
+        p.shader = null
         p.style = Paint.Style.STROKE
         p.strokeWidth = s * 0.025f
+        p.color = rgb(0xBDB8AC)
         c.drawLine(x, base - s * 0.55f, x - s * 0.18f, base - s * 0.72f, p)
         c.drawLine(x, base - s * 0.6f, x + s * 0.2f, base - s * 0.76f, p)
         p.style = Paint.Style.FILL
-        val r = Random((x * 13 + s).toInt())
-        for (i in 0 until 7) {
-            p.color = mix(canopy, if (i % 2 == 0) rgb(0xFFF1A8) else rgb(0xB8891F), 0.25f)
-            c.drawCircle(x + s * rr(r, -0.25f, 0.25f), base - s * rr(r, 0.72f, 1.0f), s * rr(r, 0.12f, 0.2f), p)
-        }
+        val cy = base - s * 0.86f
+        val rad = s * 0.32f
+        blobs(c, r, x, cy, rad, mix(canopy, rgb(0x8A6212), 0.35f), 16, 1f)
+        blobs(c, r, x + litSide * rad * 0.12f, cy - rad * 0.1f, rad * 0.85f, canopy, 16, 0.9f)
+        blobs(c, r, x + litSide * rad * 0.3f, cy - rad * 0.3f, rad * 0.5f, mix(canopy, rgb(0xFFF4B8), 0.4f), 10, 0.8f)
     }
 
     private fun deadTree(c: Canvas, x: Float, base: Float, s: Float, color: Int) {
@@ -859,35 +1165,41 @@ class SceneRenderer {
 
     private fun boulder(c: Canvas, x: Float, base: Float, s: Float, color: Int) {
         reset()
-        p.color = color
         rect.set(x - s, base - s * 1.2f, x + s, base + s * 0.15f)
+        p.alpha = 255
+        p.shader = RadialGradient(x + litSide * s * 0.45f, base - s * 0.9f, s * 1.6f,
+            mix(color, Color.WHITE, 0.25f), mix(color, Color.BLACK, 0.4f), Shader.TileMode.CLAMP)
         c.drawOval(rect, p)
-        p.color = mix(color, Color.WHITE, 0.15f)
-        rect.set(x - s * 0.7f, base - s * 1.05f, x + s * 0.1f, base - s * 0.55f)
-        c.drawOval(rect, p)
+        p.shader = null
     }
 
     private fun trollRock(c: Canvas, x: Float, base: Float, s: Float, color: Int) {
         reset()
-        p.color = color
+        p.color = withAlpha(Color.BLACK, 0.2f)
+        rect.set(x - s * 1.1f, base - s * 0.08f, x + s * 1.1f, base + s * 0.12f)
+        c.drawOval(rect, p)
+        p.alpha = 255
+        p.shader = RadialGradient(x + litSide * s * 0.5f, base - s * 1.1f, s * 2f,
+            mix(color, Color.WHITE, 0.22f), mix(color, Color.BLACK, 0.45f), Shader.TileMode.CLAMP)
         rect.set(x - s, base - s * 1.3f, x + s * 0.9f, base + s * 0.1f)
         c.drawOval(rect, p)
         c.drawCircle(x + s * 0.6f, base - s * 1.2f, s * 0.38f, p)
-        p.color = withAlpha(Color.BLACK, 0.15f)
-        rect.set(x, base - s * 1.1f, x + s * 0.9f, base + s * 0.1f)
-        c.drawOval(rect, p)
-        p.color = rgb(0x6E8A4A)
+        p.shader = null
+        // Musgo
+        p.color = withAlpha(rgb(0x6E8A4A), 0.85f)
         c.drawCircle(x - s * 0.5f, base - s * 1.05f, s * 0.18f, p)
+        c.drawCircle(x - s * 0.25f, base - s * 1.2f, s * 0.12f, p)
     }
 
     private fun stone(c: Canvas, x: Float, base: Float, sw: Float, sh: Float, color: Int) {
         reset()
-        p.color = color
         rect.set(x - sw / 2, base - sh, x + sw / 2, base)
+        p.alpha = 255
+        p.shader = LinearGradient(x - sw / 2, 0f, x + sw / 2, 0f,
+            if (lightLeft) mix(color, Color.WHITE, 0.2f) else mix(color, Color.BLACK, 0.35f),
+            if (lightLeft) mix(color, Color.BLACK, 0.35f) else mix(color, Color.WHITE, 0.2f), Shader.TileMode.CLAMP)
         c.drawRoundRect(rect, sw * 0.35f, sw * 0.35f, p)
-        p.color = withAlpha(Color.BLACK, 0.15f)
-        rect.set(x, base - sh, x + sw / 2, base)
-        c.drawRoundRect(rect, sw * 0.3f, sw * 0.3f, p)
+        p.shader = null
     }
 
     private fun window(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
