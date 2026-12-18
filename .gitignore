@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Firma de la app: guárdala aparte, no la subas a ningún repositorio público
+keystore.properties
+*.jks

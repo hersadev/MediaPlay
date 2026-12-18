@@ -1,0 +1,174 @@
+package com.rutadelanillo
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.RectF
+import android.os.Bundle
+import android.view.View
+import android.widget.RemoteViews
+import android.widget.Toast
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Widget de la pantalla de inicio. Funciona sin abrir la app. */
+class RutaWidget : AppWidgetProvider() {
+
+    companion object {
+        const val ACTION_ADD = "com.rutadelanillo.widget.ADD"
+        const val ACTION_UNDO = "com.rutadelanillo.widget.UNDO"
+        const val EXTRA_KM = "km"
+
+        /** Límite de píxeles del paisaje, para no superar el tamaño que Android deja enviar al widget. */
+        private const val MAX_PIXELS = 140_000f
+
+        fun updateAll(context: Context) {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(ComponentName(context, RutaWidget::class.java))
+            for (id in ids) update(context, mgr, id)
+        }
+
+        fun update(context: Context, mgr: AppWidgetManager, id: Int) {
+            val opts: Bundle = mgr.getAppWidgetOptions(id)
+            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
+            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
+            mgr.updateAppWidget(id, build(context, wDp, hDp))
+        }
+
+        /** Construye el widget para un tamaño dado (en dp). */
+        fun build(context: Context, wDp: Int, hDp: Int, sun: Sun.Info? = null): RemoteViews {
+            val store = Store(context)
+            val s = store.snapshot()
+            val large = hDp >= 160
+
+            val rv = RemoteViews(context.packageName, if (large) R.layout.widget_large else R.layout.widget_small)
+
+            renderScene(context, s, wDp, hDp, sun ?: Sun.at(store.city()))?.let { rv.setImageViewBitmap(R.id.scene, it) }
+
+            rv.setTextViewText(R.id.zone, s.zone.name)
+            rv.setTextViewText(R.id.km, "${Fmt.km(s.total)} / ${Fmt.km(Route.TOTAL_KM)} km")
+            rv.setProgressBar(R.id.progress, 1000, s.progressPermille, false)
+
+            val hasReward = s.available.isNotEmpty()
+            val banner = when {
+                s.newZoneToday && hasReward -> "✨ Zona nueva · 🎁 Premio"
+                s.newZoneToday -> "✨ ¡Zona nueva!"
+                hasReward && !large -> "🎁 Premio disponible"
+                else -> null
+            }
+            if (banner != null) {
+                rv.setTextViewText(R.id.banner, banner)
+                rv.setViewVisibility(R.id.banner, View.VISIBLE)
+            } else {
+                rv.setViewVisibility(R.id.banner, View.GONE)
+            }
+
+            if (large) {
+                rv.setTextViewText(R.id.info, s.zoneLine())
+                rv.setTextViewText(R.id.eta, s.etaShort())
+                rv.setTextViewText(R.id.reward, s.rewardLine())
+            }
+
+            val open = PendingIntent.getActivity(
+                context, 10, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val custom = PendingIntent.getActivity(
+                context, 11,
+                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_ADD_CUSTOM)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            rv.setOnClickPendingIntent(R.id.scene, open)
+            rv.setOnClickPendingIntent(R.id.top, open)
+            rv.setOnClickPendingIntent(R.id.btn1, add(context, 1.0, 1))
+            rv.setOnClickPendingIntent(R.id.btn2, add(context, 2.0, 2))
+            rv.setOnClickPendingIntent(R.id.btn5, add(context, 5.0, 5))
+            rv.setOnClickPendingIntent(R.id.btnCustom, custom)
+            rv.setOnClickPendingIntent(
+                R.id.btnUndo,
+                PendingIntent.getBroadcast(
+                    context, 9, Intent(context, RutaWidget::class.java).setAction(ACTION_UNDO),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            return rv
+        }
+
+        private fun add(context: Context, km: Double, req: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context, req,
+                Intent(context, RutaWidget::class.java).setAction(ACTION_ADD).putExtra(EXTRA_KM, km),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+        private fun renderScene(context: Context, s: Snapshot, wDp: Int, hDp: Int, sun: Sun.Info): Bitmap? = try {
+            val dens = context.resources.displayMetrics.density
+            var bw = wDp * dens
+            var bh = hDp * dens
+            val scale = min(1f, sqrt(MAX_PIXELS / (bw * bh)))
+            bw *= scale
+            bh *= scale
+            val bmp = Bitmap.createBitmap(bw.toInt().coerceAtLeast(1), bh.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val radius = 18f * dens * scale
+            c.clipPath(Path().apply {
+                addRoundRect(RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat()), radius, radius, Path.Direction.CW)
+            })
+            // El paisaje ocupa solo la franja que queda por encima de los botones,
+            // para que el caminante no quede tapado. Debajo, un fondo oscuro.
+            c.drawColor(rgb(0x1F1D18))
+            val reserveDp = if (hDp >= 160) 112f else 56f
+            val sceneH = (bmp.height - reserveDp * dens * scale).coerceAtLeast(bmp.height * 0.45f)
+            c.save()
+            c.clipRect(0f, 0f, bmp.width.toFloat(), sceneH)
+            SceneRenderer().draw(c, bmp.width.toFloat(), sceneH, s.zone, s.progress, sun)
+            c.restore()
+            bmp
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) update(context, appWidgetManager, id)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        update(context, appWidgetManager, appWidgetId)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_ADD -> {
+                val km = intent.getDoubleExtra(EXTRA_KM, 0.0)
+                if (km <= 0) return
+                val r = Store(context).add(km)
+                updateAll(context)
+                val msg = buildList {
+                    add("+${Fmt.km(km)} km · llevas ${Fmt.km(r.total)} km")
+                    r.newZone?.let { add("✨ Entras en ${it.name}") }
+                    r.unlocked.forEach { add("🎁 ¡Premio desbloqueado: ${it.name}!") }
+                    if (r.finishedNow) add("🌋 ¡Has llegado al Monte del Destino!")
+                }.joinToString("\n")
+                val long = r.newZone != null || r.unlocked.isNotEmpty() || r.finishedNow
+                Toast.makeText(context, msg, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            }
+
+            ACTION_UNDO -> {
+                val e = Store(context).undo()
+                updateAll(context)
+                val msg = if (e != null) "Deshecho: +${Fmt.km(e.km)} km" else "No hay nada que deshacer"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+
+            else -> super.onReceive(context, intent)
+        }
+    }
+}

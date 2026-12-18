@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Anillo dorado en el cielo -->
+    <path android:fillColor="#00000000" android:strokeColor="#F2C14E" android:strokeWidth="3.5"
+        android:pathData="M54,31m-7,0a7,7 0,1 0,14 0a7,7 0,1 0,-14 0" />
+    <!-- Volcán -->
+    <path android:fillColor="#3A2A28" android:pathData="M26,80 L47,47 L61,47 L82,80 Z" />
+    <path android:fillColor="#FF6A2A" android:pathData="M47,47 L61,47 L58,51 L50,51 Z" />
+    <path android:fillColor="#FF8A3A" android:pathData="M53,51 L56,51 L53,62 L56,72 L52,72 L50,62 Z" />
+    <!-- Suelo y camino -->
+    <path android:fillColor="#5E8A43" android:pathData="M0,78 L108,78 L108,108 L0,108 Z" />
+    <path android:fillColor="#CBAE72" android:pathData="M0,86 Q54,82 108,86 L108,90 Q54,87 0,90 Z" />
+</vector>

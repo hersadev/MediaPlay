@@ -1,0 +1,56 @@
+# Ruta del anillo
+
+App de Android con widget para la pantalla de inicio. Apuntas los kilómetros que caminas y avanzas por un viaje de unos 2.860 km desde la Comarca hasta el Monte del Destino, con premios por el camino.
+
+Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono.
+
+## Qué hace
+
+- **Kilómetros**: botones de +1, +2 y +5, y otro para escribir cualquier cantidad. Puedes deshacer las últimas entradas.
+- **21 zonas**, cada una con su paisaje dibujado y un caminante encapuchado que avanza por él. Las distancias son aproximadas.
+- **Llegada estimada** a la siguiente zona, según tu ritmo de los últimos 14 días.
+- **Aviso de zona nueva** el día que entras en ella.
+- **Día y noche**: el paisaje sigue la posición real del sol en tu ciudad, con amanecer, atardecer, estrellas y luna.
+- **17 premios** que puedes editar, añadir o borrar, y canjear con un botón.
+- **Copia de seguridad**: guarda y restaura todo en un archivo `.json`.
+
+### Widget
+
+- En tamaño 4×2 muestra el paisaje, la zona, los km, la barra de progreso y los botones.
+- En 4×3 o más grande añade la zona X de 21, la llegada estimada y el siguiente premio.
+- Al tocar el paisaje se abre la app.
+
+## Compilar
+
+Necesitas JDK 17 y el SDK de Android (plataforma 35). Con Android Studio basta con abrir la carpeta.
+
+Desde la terminal:
+
+```bash
+./gradlew assembleRelease
+```
+
+El APK queda en `app/build/outputs/apk/release/`.
+
+### Firma
+
+Para instalar versiones nuevas sin perder los datos, el APK tiene que firmarse siempre con la misma clave. La configuración se lee de `keystore.properties`, en la raíz del proyecto:
+
+```properties
+storeFile=ruta.jks
+storePassword=…
+keyAlias=ruta
+keyPassword=…
+```
+
+Ni `keystore.properties` ni el `.jks` se suben al repositorio. Guárdalos en un lugar seguro: si los pierdes, para instalar una versión nueva tendrás que desinstalar la anterior. Antes de hacerlo, haz una copia de seguridad desde la app.
+
+## Instalar en el móvil
+
+1. Pasa el APK al teléfono (por cable, Google Drive, correo…).
+2. Ábrelo y permite instalar apps de esa fuente cuando Android lo pida.
+3. Para añadir el widget, mantén pulsada la pantalla de inicio, entra en *Widgets* y busca *Ruta del anillo*.
+
+## Nota
+
+Proyecto personal, sin ánimo de lucro, inspirado en el viaje de *El Señor de los Anillos* de J. R. R. Tolkien. No tiene relación con los titulares de sus derechos.
