@@ -84,6 +84,11 @@ class RutaWidget : AppWidgetProvider() {
                 hasReward && !large -> "🎁 Premio disponible"
                 else -> null
             }
+
+            // Lo que dice el compañero de hoy.
+            val says = s.companionSays(System.currentTimeMillis())
+            rv.setTextViewText(R.id.say, says)
+            rv.setViewVisibility(R.id.say, if (says.isEmpty()) View.GONE else View.VISIBLE)
             if (banner != null) {
                 rv.setTextViewText(R.id.banner, banner)
                 rv.setViewVisibility(R.id.banner, View.VISIBLE)
@@ -148,7 +153,13 @@ class RutaWidget : AppWidgetProvider() {
             // para que el caminante no quede tapado. Debajo, un fondo oscuro.
             c.drawColor(rgb(0x1F1D18))
             val reserveDp = if (hDp >= 160) {
-                val lines = 1 + (if (s.widgetNotice().isEmpty()) 0 else 1) + (if (s.rewardLine().isEmpty()) 0 else 1)
+                val says = s.companionSays(System.currentTimeMillis())
+                val sayLines = when {
+                    says.isEmpty() -> 0
+                    says.length > 46 -> 2
+                    else -> 1
+                }
+                val lines = 1 + sayLines + (if (s.widgetNotice().isEmpty()) 0 else 1) + (if (s.rewardLine().isEmpty()) 0 else 1)
                 62f + 18f * lines
             } else {
                 56f
@@ -156,7 +167,7 @@ class RutaWidget : AppWidgetProvider() {
             val sceneH = (bmp.height - reserveDp * dens * scale).coerceAtLeast(bmp.height * 0.45f)
             c.save()
             c.clipRect(0f, 0f, bmp.width.toFloat(), sceneH)
-            SceneRenderer().draw(c, bmp.width.toFloat(), sceneH, s.zone, s.progress, sun)
+            SceneRenderer().draw(c, bmp.width.toFloat(), sceneH, s.zone, s.progress, sun, s.hero?.look, s.companion?.character?.look)
             c.restore()
             bmp
         } catch (e: Throwable) {
@@ -185,13 +196,9 @@ class RutaWidget : AppWidgetProvider() {
                 val r = Store(context).add(km)
                 updateAll(context)
                 AutoBackup.run(context)
-                val msg = buildList {
-                    add("+${Fmt.km(km)} km · llevas ${Fmt.km(r.total)} km")
-                    r.newZone?.let { add("✨ Entras en ${it.name}") }
-                    r.unlocked.forEach { add("🎁 ¡Premio desbloqueado: ${it.name}!") }
-                    if (r.finishedNow) add("🌋 ¡Has llegado al Monte del Destino!")
-                }.joinToString("\n")
-                val long = r.newZone != null || r.unlocked.isNotEmpty() || r.finishedNow
+                val extra = r.highlights()
+                val msg = (listOf("+${Fmt.km(km)} km · llevas ${Fmt.km(r.total)} km") + extra).joinToString("\n")
+                val long = extra.isNotEmpty()
                 Toast.makeText(context, msg, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
             }
 
@@ -203,7 +210,25 @@ class RutaWidget : AppWidgetProvider() {
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
 
-            ACTION_MIDNIGHT,
+            ACTION_MIDNIGHT -> {
+                updateAll(context)
+                // Con permiso para leer en segundo plano, suma los pasos que falten del día que acaba.
+                if (Store(context).stepsOn()) {
+                    val done = goAsync()
+                    val app = context.applicationContext
+                    Thread {
+                        try {
+                            if (Steps.sync(app, background = true).getOrNull() != null) {
+                                updateAll(app)
+                                AutoBackup.run(app)
+                            }
+                        } finally {
+                            done.finish()
+                        }
+                    }.start()
+                }
+            }
+
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,

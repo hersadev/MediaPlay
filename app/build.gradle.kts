@@ -57,6 +57,10 @@ android {
 }
 
 dependencies {
+    // Health Connect: la alpha11 es la última que compila con compileSdk 35 y este AGP
+    // (la 1.1.0 estable pide compileSdk 36 y AGP 8.9.1).
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha11")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

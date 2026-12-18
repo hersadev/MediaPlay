@@ -61,6 +61,54 @@ class RenderTest {
         }
     }
 
+    /** Cada personaje como protagonista, con otro de compañero. */
+    @Test
+    fun personajes() {
+        val r = SceneRenderer()
+        val cw = 600
+        val ch = 312
+        val cols = 3
+        val all = Companions.all
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 26f
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
+        }
+        val rows = (all.size + 1 + cols - 1) / cols
+        val bmp = Bitmap.createBitmap(cw * cols, ch * rows, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val sun = Sun.Info(40.0, -20.0)
+        for (i in 0..all.size) {
+            val hero = all.getOrNull(i - 1)
+            val mate = all[(i + 3) % all.size]
+            val zone = Route.zones[(i * 3) % Route.zones.size]
+            c.save()
+            c.translate(((i % cols) * cw).toFloat(), ((i / cols) * ch).toFloat())
+            c.clipRect(0, 0, cw - 4, ch - 4)
+            r.draw(c, (cw - 4).toFloat(), (ch - 4).toFloat(), zone, 0.5f, sun, hero?.look, mate.look)
+            c.drawText("${hero?.name ?: "Caminante"} + ${mate.name}", 12f, 34f, label)
+            c.restore()
+        }
+        save(bmp, "personajes.png")
+
+        // Detalle grande, para ver bien las siluetas: escenas altas y estrechas (la figura escala con el alto).
+        val dw = 360
+        val dh = 760
+        val dcols = 6
+        val drows = (all.size + dcols - 1) / dcols
+        val big = Bitmap.createBitmap(dw * dcols, dh * drows, Bitmap.Config.ARGB_8888)
+        val bc = Canvas(big)
+        all.forEachIndexed { i, who ->
+            bc.save()
+            bc.translate(((i % dcols) * dw).toFloat(), ((i / dcols) * dh).toFloat())
+            bc.clipRect(0, 0, dw - 4, dh - 4)
+            r.draw(bc, (dw - 4).toFloat(), (dh - 4).toFloat(), Route.zones[0], 0.7f, sun, who.look, null)
+            bc.drawText(who.name, 12f, 34f, label)
+            bc.restore()
+        }
+        save(big, "personajes_detalle.png")
+    }
+
     @Test
     fun widget() {
         val ctx: Context = RuntimeEnvironment.getApplication()
@@ -68,6 +116,12 @@ class RenderTest {
         val store = Store(ctx)
         store.add(150.0)
         store.add(55.5)
+        // Con personaje elegido y un compañero de visita, para ver su frase en el widget.
+        store.setHero("sam")
+        val now = System.currentTimeMillis()
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit()
+            .putString("compId", "trancos").putLong("compFrom", now).putLong("compUntil", now + Companions.STAY_MS)
+            .putBoolean("compSeen", true).commit()
         val d = ctx.resources.displayMetrics.density
         for ((name, size) in listOf("widget_pequeno" to (300 to 120), "widget_grande" to (300 to 200))) {
             val rv = RutaWidget.build(ctx, size.first, size.second, Sun.Info(20.0, 30.0))
@@ -110,20 +164,27 @@ class RenderTest {
             add(150.0)
             add(55.5)
             redeem(1L)
+            setHero("merry")
         }
+        val now = System.currentTimeMillis()
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit()
+            .putString("compId", "gandalf").putLong("compFrom", now).putLong("compUntil", now + Companions.STAY_MS)
+            .putBoolean("compSeen", false).commit()
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
 
         // Al abrir, sale la pantalla de zona nueva (se entró en Bree).
-        val dialog = ShadowDialog.getLatestDialog()
-        if (dialog != null) {
+        // Después, al cerrarla, la llegada del compañero.
+        for (file in listOf(celebration, "${celebration}_companero")) {
+            val dialog = ShadowDialog.getLatestDialog() ?: break
             val decor = dialog.window!!.decorView
             val w = (activity.resources.displayMetrics.widthPixels * 0.9f).toInt()
             decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             decor.layout(0, 0, w, decor.measuredHeight)
             val b = Bitmap.createBitmap(w, decor.measuredHeight, Bitmap.Config.ARGB_8888)
             Canvas(b).apply { drawColor(Color.rgb(60, 60, 60)) }.also { decor.draw(it) }
-            save(b, "$celebration.png")
+            save(b, "$file.png")
             dialog.dismiss()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
         }
 
         val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
@@ -140,6 +201,9 @@ class RenderTest {
         // La parte de ajustes, al final de la pantalla.
         val tail = minOf(bmp.height, bmp.width * 3 / 2)
         save(Bitmap.createBitmap(bmp, 0, bmp.height - tail, bmp.width, tail), "${name}_ajustes.png")
+        // La parte central: personajes, pasos y avisos.
+        val mid = (bmp.height - tail) / 2
+        save(Bitmap.createBitmap(bmp, 0, mid.coerceAtLeast(0), bmp.width, minOf(tail, bmp.height - mid)), "${name}_medio.png")
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

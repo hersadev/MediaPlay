@@ -99,6 +99,18 @@
         android:paddingBottom="8dp">
 
         <TextView
+            android:id="@+id/say"
+            style="@style/WidgetText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#F6E7C1"
+            android:textSize="12sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/info"
             style="@style/WidgetText"
             android:layout_width="match_parent"

@@ -7,7 +7,13 @@ import android.view.View
 /** Vista que muestra el paisaje de la zona actual en la app. */
 class SceneView(context: Context) : View(context) {
 
-    class State(val zone: Zone, val progress: Float, val sun: Sun.Info)
+    class State(
+        val zone: Zone,
+        val progress: Float,
+        val sun: Sun.Info,
+        val hero: Look? = null,
+        val companion: Look? = null,
+    )
 
     var source: (() -> State)? = null
     private val renderer = SceneRenderer()
@@ -19,6 +25,6 @@ class SceneView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val s = source?.invoke() ?: return
-        renderer.draw(canvas, width.toFloat(), height.toFloat(), s.zone, s.progress, s.sun)
+        renderer.draw(canvas, width.toFloat(), height.toFloat(), s.zone, s.progress, s.sun, s.hero, s.companion)
     }
 }

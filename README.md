@@ -7,7 +7,13 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 ## Qué hace
 
 - **Kilómetros**: los mismos botones que el widget, +0,5, +1 y +5, y uno para deshacer. Puedes deshacer varias entradas seguidas. Si mantienes pulsado un botón de km, puedes escribir otra cantidad o apuntarla en un día pasado (hasta un año atrás).
-- **21 zonas**, cada una con su paisaje dibujado y un caminante encapuchado que avanza por él. Las distancias son aproximadas.
+- **21 zonas**, cada una con su paisaje dibujado y un caminante que avanza por él. Las distancias son aproximadas.
+- **53 hitos** dentro de las zonas: nunca pasan más de 50 km sin que ocurra algo. Al pasar por uno se abre una pantalla con su nombre y su historia, y la app dice cuántos km faltan para el siguiente.
+- **Tu personaje**: puedes ser el caminante encapuchado o elegir uno de los 15 personajes. Se dibuja en la app y en el widget.
+- **Compañeros de viaje**: cada 5 días más o menos (también 3, 7, 10 o nunca), alguien se une a tu camino durante 24 horas. Se elige al azar entre los que encajan en ese tramo del viaje, y nunca es tu propio personaje. Camina a tu lado en el paisaje y sus frases salen en la app y en el widget. Cambia de frase cada 4 horas, así que en cada visita dice 6 cosas distintas.
+- **Pasos de Health Connect** (opcional): si otra app cuenta tus pasos (Google Fit, Samsung Health, Fitbit…), Ruta del anillo los lee y los suma como km, desde el día en que lo activas. Puedes elegir la zancada: corta, normal o larga (1.500, 1.300 o 1.150 pasos por km). Los km de pasos llevan 👣 en el historial y se pueden deshacer.
+- **Avisos amables** (opcional): si llevas 2 días sin caminar, una notificación con un mensaje del camino a la hora que elijas (18:00 por defecto). Se repite a los 4 y a los 7 días y luego cada semana. Si hay compañero, el aviso te lo da él. También avisa cuando llega un compañero.
+- **Bienvenida al volver**: si vuelves a caminar tras 3 días o más, la app te recibe con una bienvenida, sin reproches.
 - **Llegada estimada** a la siguiente zona, según tu ritmo de los últimos 14 días. Empieza a calcularse a partir del tercer día de camino.
 - **Zona nueva**: al entrar en una zona se abre una pantalla con su paisaje y su descripción, aunque hayas llegado sumando desde el widget. Durante ese día también se ve un aviso.
 - **Día y noche**: el paisaje sigue la posición real del sol en tu ciudad, con amanecer, atardecer, estrellas y luna.
@@ -19,8 +25,15 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 
 - En tamaño 4×2 muestra el paisaje, la zona, los km, la barra de progreso y los botones +0,5, +1 y +5, más uno para deshacer lo último que sumaste.
 - Si hoy has caminado, una etiqueta indica los km de hoy. Si no, no aparece. A medianoche se borra sola.
-- En 4×3 o más grande añade la zona X de 21 con los km que faltan para la siguiente, el premio que puedes canjear (si hay alguno) y un aviso si llevas 14 días sin caminar.
+- En 4×3 o más grande añade la zona X de 21 con los km que faltan para la siguiente, el premio que puedes canjear (si hay alguno) y, si llevas 2 días sin caminar, un aviso amable: «Tu caminante te espera en…».
+- Dibuja a tu personaje y al compañero del día, si hay alguno, y muestra su frase.
 - Al tocar el paisaje se abre la app.
+
+### Pasos y permisos
+
+- Health Connect viene con Android 14 y posteriores. En Android 8 a 13 hay que instalarlo desde Google Play, y la app ofrece abrir la tienda.
+- La app solo pide **leer pasos**. Si el teléfono lo permite (Android 15 o un Health Connect reciente), pide también leerlos en segundo plano: así suma los pasos a medianoche y antes del aviso de la tarde, aunque no abras la app. Si no, los suma al abrirla.
+- Los pasos se leen solo en el teléfono y no se envían a ningún sitio. La copia de seguridad guarda qué pasos se han sumado ya, para no sumarlos dos veces al restaurarla.
 
 ## Compilar
 

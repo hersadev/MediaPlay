@@ -2,11 +2,14 @@ package com.rutadelanillo
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.Manifest
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
@@ -48,6 +51,8 @@ class MainActivity : Activity() {
         private const val REQ_EXPORT = 1
         private const val REQ_IMPORT = 2
         private const val REQ_FOLDER = 3
+        private const val REQ_HEALTH = 4
+        private const val REQ_NOTIFY = 5
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -55,6 +60,7 @@ class MainActivity : Activity() {
         private val ON_GOLD = rgb(0x2B2419)
         private val GOLD = rgb(0xE2AE3A)
         private val THEMES = arrayOf("Como el sistema", "Claro", "Oscuro")
+        private val STRIDES = arrayOf("Corta", "Normal", "Larga")
     }
 
     // Colores: pergamino de día, cuero y madera de noche.
@@ -93,7 +99,20 @@ class MainActivity : Activity() {
     private lateinit var themeText: TextView
     private lateinit var autoText: TextView
     private lateinit var autoButtons: LinearLayout
+    /** Hay abierto un diálogo de zona, hito o compañero: los demás esperan a que se cierre. */
     private var celebrating = false
+    private lateinit var waypointText: TextView
+    private lateinit var companionCard: LinearLayout
+    private lateinit var companionTitle: TextView
+    private lateinit var companionText: TextView
+    private lateinit var heroText: TextView
+    private lateinit var companionDaysText: TextView
+    private lateinit var stepsText: TextView
+    private lateinit var stepsButtons: LinearLayout
+    private lateinit var strideText: TextView
+    private lateinit var remindSwitch: Switch
+    private lateinit var remindTimeText: TextView
+    private var syncing = false
     private lateinit var updateCard: LinearLayout
     private lateinit var updateText: TextView
     private var pendingRelease: Updater.Release? = null
@@ -103,6 +122,8 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             scene.invalidate()
+            refreshCompanion() // por si llega o se va un compañero con la app abierta
+            showNext()
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -148,8 +169,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
-        store.pendingCelebration()?.let { showCelebration(it, emptyList()) } // p. ej. si llegaste desde el widget
+        showNext() // zona, hito o compañero pendientes (p. ej. si llegaste desde el widget)
         handler.postDelayed(tick, 60_000L)
+        Alarms.scheduleAll(this)
+        if (store.stepsOn() && System.currentTimeMillis() - store.stepsSyncedAt() > 60_000L) syncSteps(manual = false)
         checkUpdates(manual = false) // cada vez que se abre o se vuelve a la app
     }
 
@@ -210,7 +233,7 @@ class MainActivity : Activity() {
             clipToOutline = true
             source = {
                 val s = store.snapshot()
-                SceneView.State(s.zone, s.progress, Sun.at(store.city()))
+                SceneView.State(s.zone, s.progress, Sun.at(store.city()), s.hero?.look, s.companion?.character?.look)
             }
         }
         root.addView(scene, lp(bottom = 12))
@@ -225,12 +248,25 @@ class MainActivity : Activity() {
         }
         root.addView(banner, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(8) })
 
+        companionCard = vBox().apply {
+            background = rounded(NOTICE, GOLD)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            visibility = View.GONE
+        }
+        companionTitle = text("", 15f, INK, bold = true)
+        companionCard.addView(companionTitle)
+        companionText = text("", 14f, INK)
+        companionCard.addView(companionText, lp(top = 2))
+        root.addView(companionCard, lp(bottom = 10))
+
         zoneName = text("", 22f, INK, bold = true, serif = true)
         root.addView(zoneName)
         zoneBlurb = text("", 14f, MUTED)
         root.addView(zoneBlurb, lp(bottom = 4))
         zoneInfo = text("", 14f, INK)
-        root.addView(zoneInfo, lp(bottom = 14))
+        root.addView(zoneInfo, lp(bottom = 2))
+        waypointText = text("", 14f, ACCENT)
+        root.addView(waypointText, lp(bottom = 14))
 
         totalText = text("", 16f, INK, bold = true)
         root.addView(totalText, lp(bottom = 6))
@@ -294,6 +330,56 @@ class MainActivity : Activity() {
         rc.addView(rewardsBox)
         rc.addView(button("Añadir premio", filled = false) { editReward(null) }, lp(top = 8))
 
+        val pc = card(root)
+        pc.addView(text("Personajes", 18f, INK, bold = true, serif = true))
+        heroText = text("", 15f, ACCENT).apply {
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener { chooseHero() }
+        }
+        pc.addView(heroText)
+        pc.addView(text("Así te verás en el paisaje de la app y del widget.", 12f, MUTED), lp(bottom = 8))
+        companionDaysText = text("", 15f, ACCENT).apply {
+            setPadding(0, dp(8), 0, dp(4))
+            setOnClickListener { chooseCompanionDays() }
+        }
+        pc.addView(companionDaysText)
+        pc.addView(
+            text("De vez en cuando alguien se une a tu camino durante 24 horas. Sale en el paisaje y sus frases aparecen en el widget.", 12f, MUTED),
+        )
+
+        val wc = card(root)
+        wc.addView(text("Pasos y avisos", 18f, INK, bold = true, serif = true))
+        wc.addView(text("Contar mis pasos", 15f, INK, bold = true), lp(top = 10))
+        stepsText = text("", 13f, MUTED)
+        wc.addView(stepsText, lp(top = 2, bottom = 8))
+        stepsButtons = hRow()
+        wc.addView(stepsButtons)
+        strideText = text("", 15f, ACCENT).apply {
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener { chooseStride() }
+        }
+        wc.addView(strideText)
+        remindSwitch = Switch(this).apply {
+            text = "Avisos amables"
+            textSize = 15f
+            setTextColor(INK)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnCheckedChangeListener { _, checked -> if (checked != store.remindersOn()) setReminders(checked) }
+        }
+        wc.addView(remindSwitch, lp(top = 12))
+        wc.addView(
+            text(
+                "Si llevas 2 días sin caminar, te escribe un mensaje del camino (y otra vez a los 4 y a los 7 días; " +
+                    "después, una vez por semana). También te avisa cuando llega un compañero.",
+                12f, MUTED,
+            ),
+        )
+        remindTimeText = text("", 15f, ACCENT).apply {
+            setPadding(0, dp(10), 0, dp(4))
+            setOnClickListener { chooseRemindTime() }
+        }
+        wc.addView(remindTimeText)
+
         val zc = card(root)
         zc.addView(text("La ruta", 18f, INK, bold = true, serif = true), lp(bottom = 6))
         routeBox = vBox()
@@ -348,6 +434,9 @@ class MainActivity : Activity() {
         zoneName.text = s.zone.name
         zoneBlurb.text = s.zone.blurb
         zoneInfo.text = s.zoneLine()
+        val wp = s.waypointLine()
+        waypointText.text = wp
+        waypointText.visibility = if (wp.isEmpty()) View.GONE else View.VISIBLE
         totalText.text = "${Fmt.km(s.total)} de ${Fmt.km(Route.TOTAL_KM)} km · ${Fmt.pct(s.percent)} %"
         bar.progress = s.progressPermille
         etaText.text = s.etaLine()
@@ -363,6 +452,50 @@ class MainActivity : Activity() {
         cityText.text = "Día y noche según el sol de: ${store.city().name}  ›"
         themeText.text = "Tema: ${THEMES[store.theme()].lowercase()}  ›"
         refreshAutoBackup()
+        refreshCompanion(s)
+        heroText.text = "Tu personaje: ${s.hero?.let { "${it.emoji} ${it.name}" } ?: "el caminante encapuchado"}  ›"
+        val cd = store.companionDays()
+        companionDaysText.text = "Compañeros: ${if (cd == 0) "nunca" else "cada $cd días, más o menos"}  ›"
+        refreshSteps()
+        remindSwitch.isChecked = store.remindersOn()
+        val m = store.remindAt()
+        remindTimeText.text = "Hora del aviso: ${"%02d:%02d".format(m / 60, m % 60)}  ›"
+        remindTimeText.visibility = if (store.remindersOn()) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshCompanion(s: Snapshot = store.snapshot()) {
+        val v = s.companion
+        if (v == null) {
+            companionCard.visibility = View.GONE
+            return
+        }
+        companionCard.visibility = View.VISIBLE
+        val now = System.currentTimeMillis()
+        val h = v.hoursLeft(now)
+        companionTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
+        companionText.text = "«${v.line(now)}»\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
+    }
+
+    private fun refreshSteps() {
+        stepsButtons.removeAllViews()
+        if (!store.stepsOn()) {
+            stepsText.text = "Si tu móvil cuenta los pasos (Google Fit, Samsung Health, Fitbit…), la app puede " +
+                "sumarlos sola a través de Health Connect. Se cuentan desde el día en que lo actives."
+            stepsButtons.addView(button("Contar mis pasos", filled = false) { enableSteps() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            strideText.visibility = View.GONE
+            return
+        }
+        val at = store.stepsSyncedAt()
+        stepsText.text = buildString {
+            append("Activado. ")
+            append(if (at > 0) "Última lectura: ${Fmt.date(at)}. " else "Aún no se han leído. ")
+            append("Se leen al abrir la app y, si Android lo permite, también a medianoche y antes del aviso. ")
+            append("Apunta a mano solo lo que el móvil no haya contado.")
+        }
+        stepsButtons.addView(button("Leer ahora", filled = false, small = true) { syncSteps(manual = true) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(6) })
+        stepsButtons.addView(button("Desactivar", filled = false, small = true, danger = true) { disableSteps() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        strideText.visibility = View.VISIBLE
+        strideText.text = "Zancada: ${STRIDES[store.stride()].lowercase()} (${Fmt.km(store.stepsPerKm().toDouble())} pasos por km)  ›"
     }
 
     private fun changed() {
@@ -453,6 +586,16 @@ class MainActivity : Activity() {
             row.addView(text(z.name, 15f, color, bold = current), LinearLayout.LayoutParams(0, WRAP, 1f))
             row.addView(text("${Fmt.km(z.startKm)} km", 13f, MUTED))
             routeBox.addView(row)
+            if (current) {
+                for (wp in Route.waypointsOf(z.index)) {
+                    val done = s.total >= wp.km
+                    val wr = hRow().apply { setPadding(dp(26), dp(2), 0, dp(2)) }
+                    wr.addView(text(if (done) "✓" else "📍", 12f, if (done) INK else MUTED), LinearLayout.LayoutParams(dp(24), WRAP))
+                    wr.addView(text(wp.name, 13f, if (done) INK else MUTED), LinearLayout.LayoutParams(0, WRAP, 1f))
+                    wr.addView(text("${Fmt.km(wp.km)} km", 12f, MUTED))
+                    routeBox.addView(wr)
+                }
+            }
         }
         val end = hRow().apply { setPadding(0, dp(5), 0, dp(5)) }
         end.addView(text(if (s.finished) "✓" else "🌋", 15f, if (s.finished) INK else MUTED, bold = true), LinearLayout.LayoutParams(dp(26), WRAP))
@@ -470,7 +613,7 @@ class MainActivity : Activity() {
         }
         for (e in list) {
             val row = hRow().apply { setPadding(0, dp(4), 0, dp(4)) }
-            row.addView(text("+${Fmt.km(e.km)} km", 15f, INK, bold = true), LinearLayout.LayoutParams(0, WRAP, 1f))
+            row.addView(text("+${Fmt.km(e.km)} km${if (e.steps) "  👣" else ""}", 15f, INK, bold = true), LinearLayout.LayoutParams(0, WRAP, 1f))
             row.addView(text(if (e.dated) Fmt.day(e.t) else Fmt.date(e.t), 13f, MUTED))
             historyBox.addView(row)
         }
@@ -482,20 +625,112 @@ class MainActivity : Activity() {
     private fun addKm(km: Double, day: Long? = null) {
         val r = store.add(km, day = day)
         changed()
-        val unlocked = r.unlocked.map { "🎁 Premio desbloqueado: ${it.name}" }
-        val celebration = store.pendingCelebration()
+        val whenTxt = if (day != null && day < LocalDate.now().toEpochDay()) " el ${dayLabel(LocalDate.ofEpochDay(day))}" else ""
+        afterAdd(r, "+${Fmt.km(km)} km$whenTxt · llevas ${Fmt.km(r.total)} km")
+    }
+
+    /** Lo que se enseña tras sumar: la zona o el hito nuevos, los premios, la bienvenida o un aviso breve. */
+    private fun afterAdd(r: AddResult, short: String) {
+        val extra = buildList {
+            if (r.welcomeBack) add("👋 ¡Qué bien verte de nuevo en el camino! Volver también es avanzar.")
+            r.unlocked.forEach { add("🎁 Premio desbloqueado: ${it.name}") }
+        }
         when {
-            celebration != null -> showCelebration(celebration, unlocked)
-            unlocked.isNotEmpty() -> AlertDialog.Builder(this)
-                .setTitle("¡Bien hecho!")
-                .setMessage(unlocked.joinToString("\n\n"))
-                .setPositiveButton("Seguir", null)
-                .show()
-            else -> {
-                val whenTxt = if (day != null && day < LocalDate.now().toEpochDay()) " el ${dayLabel(LocalDate.ofEpochDay(day))}" else ""
-                toast("+${Fmt.km(km)} km$whenTxt · llevas ${Fmt.km(r.total)} km")
+            store.pendingCelebration() != null || store.pendingWaypoint() != null -> showNext(extra)
+            extra.isNotEmpty() -> {
+                celebrating = true
+                AlertDialog.Builder(this)
+                    .setTitle("¡Bien hecho!")
+                    .setMessage((listOf(short) + extra).joinToString("\n\n"))
+                    .setPositiveButton("Seguir", null)
+                    .setOnDismissListener { celebrating = false; showNext() }
+                    .show()
+            }
+            else -> toast(short)
+        }
+    }
+
+    /**
+     * Enseña lo siguiente que haya pendiente, de uno en uno: zona nueva, hito o compañero recién
+     * llegado. Cada diálogo, al cerrarse, vuelve a llamar aquí.
+     */
+    private fun showNext(extra: List<String> = emptyList()) {
+        if (celebrating || isFinishing) return
+        val zone = store.pendingCelebration()
+        val wp = store.pendingWaypoint()
+        if (zone != null) {
+            store.clearWaypoint()
+            showCelebration(zone, extra + listOfNotNull(wp?.let { "📍 Por el camino: ${it.name}" }))
+            return
+        }
+        if (wp != null) {
+            showWaypoint(wp, extra)
+            return
+        }
+        val v = store.snapshot().companion
+        if (v != null && !v.seen) showCompanion(v)
+    }
+
+    /** Un paisaje pequeño para los diálogos. */
+    private fun picture(zone: Zone, progress: Float, companion: Look? = null): SceneView = SceneView(this).apply {
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
             }
         }
+        clipToOutline = true
+        val sun = Sun.at(store.city())
+        val hero = store.hero()?.look
+        source = { SceneView.State(zone, progress, sun, hero, companion) }
+    }
+
+    private fun showWaypoint(wp: Waypoint, extra: List<String>) {
+        celebrating = true
+        store.clearWaypoint()
+        val zi = Route.zoneIndexFor(wp.km)
+        val zone = Route.zones[zi]
+        val progress = ((wp.km - zone.startKm) / (Route.endKm(zi) - zone.startKm)).toFloat()
+        val box = vBox().apply {
+            setPadding(dp(20), dp(20), dp(20), dp(4))
+            addView(picture(zone, progress, store.snapshot().companion?.character?.look), lp(bottom = 16))
+            addView(text("📍 Hito en ${zone.name}", 13f, ACCENT, bold = true))
+            addView(text(wp.name, 22f, INK, bold = true, serif = true), lp(top = 2, bottom = 6))
+            addView(text(wp.blurb, 15f, MUTED))
+            val next = Route.nextWaypoint(wp.km)
+            val line = if (next != null) {
+                "Siguiente hito: ${next.name}, a ${Fmt.km(next.km - wp.km)} km."
+            } else {
+                Route.zones.getOrNull(zi + 1)?.let { "Siguiente zona: ${it.name}, a ${Fmt.km(it.startKm - wp.km)} km." }
+            }
+            line?.let { addView(text(it, 14f, INK), lp(top = 12)) }
+            extra.forEach { addView(text(it, 15f, INK, bold = true), lp(top = 10)) }
+        }
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Seguir el camino", null)
+            .setOnDismissListener { celebrating = false; showNext() }
+            .show()
+    }
+
+    private fun showCompanion(v: Visit) {
+        celebrating = true
+        store.markCompanionSeen()
+        val s = store.snapshot()
+        val c = v.character
+        val box = vBox().apply {
+            setPadding(dp(20), dp(20), dp(20), dp(4))
+            addView(picture(s.zone, s.progress, c.look), lp(bottom = 16))
+            addView(text("✨ Se une a tu camino", 13f, ACCENT, bold = true))
+            addView(text("${c.emoji} ${c.name}", 24f, INK, bold = true, serif = true), lp(top = 2, bottom = 6))
+            addView(text(c.intro, 15f, MUTED))
+            addView(text("«${v.line(System.currentTimeMillis())}»", 15f, INK), lp(top = 12))
+            addView(text("Estará contigo 24 horas. ¡Aprovecha para caminar juntos!", 14f, INK, bold = true), lp(top = 12))
+        }
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("¡Vamos!", null)
+            .setOnDismissListener { celebrating = false; showNext() }
+            .show()
     }
 
     /** La pantalla especial al entrar en una zona nueva (o al terminar el viaje). */
@@ -505,16 +740,7 @@ class MainActivity : Activity() {
         store.clearCelebration()
         val finished = idx >= Route.zones.size
         val zone = Route.zones[idx.coerceAtMost(Route.zones.size - 1)]
-        val sun = Sun.at(store.city())
-        val pic = SceneView(this).apply {
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
-                }
-            }
-            clipToOutline = true
-            source = { SceneView.State(zone, if (finished) 1f else 0.04f, sun) }
-        }
+        val pic = picture(zone, if (finished) 1f else 0.04f, store.snapshot().companion?.character?.look)
         val box = vBox().apply {
             setPadding(dp(20), dp(20), dp(20), dp(4))
             addView(pic, lp(bottom = 16))
@@ -539,7 +765,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(if (finished) "¡Lo he conseguido!" else "Seguir el camino", null)
-            .setOnDismissListener { celebrating = false }
+            .setOnDismissListener { celebrating = false; showNext() }
             .show()
     }
 
@@ -677,6 +903,173 @@ class MainActivity : Activity() {
             box.addView(moves)
         }
         dialog.show()
+    }
+
+    private fun chooseHero() {
+        val list = Companions.all
+        val names = (listOf("🧥 El caminante encapuchado") + list.map { "${it.emoji} ${it.name}" }).toTypedArray()
+        val current = store.hero()?.let { h -> list.indexOfFirst { it.id == h.id } + 1 } ?: 0
+        AlertDialog.Builder(this)
+            .setTitle("¿Quién quieres ser?")
+            .setSingleChoiceItems(names, current) { d, which ->
+                d.dismiss()
+                store.setHero(if (which == 0) null else list[which - 1].id)
+                changed()
+                Alarms.scheduleCompanion(this)
+                toast(if (which == 0) "Vuelves a ser el caminante encapuchado" else "Ahora caminas como ${list[which - 1].name}")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun chooseCompanionDays() {
+        val opts = Store.COMPANION_DAYS
+        val names = opts.map { if (it == 0) "Nunca" else "Cada $it días, más o menos" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("¿Cada cuánto llega un compañero?")
+            .setSingleChoiceItems(names, opts.indexOf(store.companionDays()).coerceAtLeast(0)) { d, which ->
+                d.dismiss()
+                store.setCompanionDays(opts[which])
+                changed()
+                Alarms.scheduleCompanion(this)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun chooseStride() {
+        val names = STRIDES.mapIndexed { i, n -> "$n · ${Fmt.km(Store.STEPS_PER_KM[i].toDouble())} pasos por km" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Tu zancada")
+            .setSingleChoiceItems(names, store.stride()) { d, which ->
+                d.dismiss()
+                store.setStride(which)
+                refreshSteps()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun chooseRemindTime() {
+        val m = store.remindAt()
+        TimePickerDialog(this, { _, h, min ->
+            store.setRemindAt(h * 60 + min)
+            Alarms.scheduleReminder(this)
+            refresh()
+        }, m / 60, m % 60, true).show()
+    }
+
+    // ------------------------------------------------------------------ avisos
+
+    private fun setReminders(on: Boolean) {
+        if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            remindSwitch.isChecked = false // se marca si llega el permiso
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+            return
+        }
+        store.setRemindersOn(on)
+        Alarms.scheduleReminder(this)
+        refresh()
+        if (on) toast("Te avisaré si llevas un par de días sin caminar")
+    }
+
+    // ------------------------------------------------------------------ pasos
+
+    private fun enableSteps() {
+        when (Steps.status(this)) {
+            Steps.Status.UNSUPPORTED -> toast("Este teléfono no tiene Health Connect")
+            Steps.Status.NEEDS_INSTALL, Steps.Status.NEEDS_UPDATE -> AlertDialog.Builder(this)
+                .setTitle("Falta Health Connect")
+                .setMessage(
+                    "Para contar tus pasos hace falta la app Health Connect de Google (gratuita), y otra que cuente " +
+                        "los pasos y los guarde en ella, como Google Fit, Samsung Health o Fitbit.",
+                )
+                .setPositiveButton("Abrir la tienda") { _, _ ->
+                    try {
+                        startActivity(Steps.storeIntent())
+                    } catch (e: ActivityNotFoundException) {
+                        toast("No hay tienda de apps en este teléfono")
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            Steps.Status.READY -> {
+                val perms = Steps.permissions(this)
+                try {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        requestPermissions(perms.toTypedArray(), REQ_HEALTH)
+                    } else {
+                        startActivityForResult(Steps.legacyContract.createIntent(this, perms), REQ_HEALTH)
+                    }
+                } catch (e: ActivityNotFoundException) {
+                    toast("No se pudo abrir Health Connect")
+                }
+            }
+        }
+    }
+
+    private fun onHealthPermissions(granted: Set<String>) {
+        if (Steps.READ !in granted) {
+            AlertDialog.Builder(this)
+                .setTitle("Sin permiso para los pasos")
+                .setMessage("Sin ese permiso no puedo leer tus pasos. Si cambias de idea, vuelve a pulsar «Contar mis pasos» o dale permiso a Ruta del anillo desde la app Health Connect.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+        store.setStepsOn(true)
+        refreshSteps()
+        toast("¡Hecho! Desde hoy tus pasos suman kilómetros")
+        syncSteps(manual = true)
+    }
+
+    private fun disableSteps() {
+        store.setStepsOn(false)
+        refreshSteps()
+        toast("Ya no se suman los pasos. Los km que sumaron se quedan.")
+    }
+
+    /** Lee los pasos en otro hilo y enseña lo que se haya sumado. */
+    private fun syncSteps(manual: Boolean) {
+        if (syncing) return
+        syncing = true
+        val app = applicationContext
+        Thread {
+            val result = Steps.sync(app, background = false)
+            runOnUiThread {
+                syncing = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val r = result.getOrNull()
+                when {
+                    result.isFailure -> {
+                        refreshSteps()
+                        if (manual) toast("No se pudieron leer los pasos: ${result.exceptionOrNull()?.message ?: "error de Health Connect"}")
+                    }
+                    r == null -> {
+                        refreshSteps()
+                        if (manual) toast("No hay pasos nuevos que sumar")
+                    }
+                    else -> {
+                        changed()
+                        afterAdd(r, "👣 +${Fmt.km(r.km)} km de tus pasos · llevas ${Fmt.km(r.total)} km")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = permissions.filterIndexed { i, _ -> grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED }.toSet()
+        when (requestCode) {
+            REQ_HEALTH -> onHealthPermissions(granted)
+            REQ_NOTIFY -> if (Manifest.permission.POST_NOTIFICATIONS in granted) {
+                setReminders(true)
+            } else {
+                toast("Sin permiso para notificaciones no puedo avisarte")
+                refresh()
+            }
+        }
     }
 
     private fun chooseCity() {
@@ -845,6 +1238,10 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_HEALTH) {
+            onHealthPermissions(runCatching { Steps.legacyContract.parseResult(resultCode, data) }.getOrDefault(emptySet()))
+            return
+        }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {

@@ -66,7 +66,14 @@ class SceneRenderer {
     /** Luces (ventanas, lava, faroles…) que se pintan encima de la oscuridad nocturna. */
     private val emissive = ArrayList<Pair<Boolean, (Canvas, Float) -> Unit>>()
 
-    fun draw(c: Canvas, width: Float, height: Float, zone: Zone, progress: Float, sun: Sun.Info) {
+    /**
+     * [hero]: el personaje que has elegido ser (null = el caminante encapuchado).
+     * [companion]: quien camina contigo hoy, si hay alguien.
+     */
+    fun draw(
+        c: Canvas, width: Float, height: Float, zone: Zone, progress: Float, sun: Sun.Info,
+        hero: Look? = null, companion: Look? = null,
+    ) {
         w = width
         h = height
         emissive.clear()
@@ -80,7 +87,15 @@ class SceneRenderer {
         val layer = c.saveLayer(0f, 0f, w, h, null)
         val rnd = Random(zone.index * 7919 + 17)
         landscape(c, kind, rnd)
-        walker(c, w * (0.1f + 0.8f * progress.coerceIn(0f, 1f)), py)
+        val x = w * (0.1f + 0.8f * progress.coerceIn(0f, 1f))
+        val size = h * 0.17f
+        if (companion != null) {
+            // Detrás del caminante; si no cabe por la izquierda, delante.
+            val gap = size * (if (companion.figure == Figure.PONY) 0.95f else 0.62f)
+            val cx = if (x - gap > size * 0.35f) x - gap else x + gap
+            figure(c, companion, cx, py - size * 0.03f, size * 0.97f)
+        }
+        if (hero == null) walker(c, x, py) else figure(c, hero, x, py, size)
 
         // Oscurece solo el paisaje (no el cielo) según la hora.
         reset()
@@ -674,6 +689,363 @@ class SceneRenderer {
         p.strokeWidth = s * 0.08f
         p.color = mix(cloak, Color.BLACK, 0.2f)
         c.drawLine(x + s * 0.05f, foot - s * 0.62f, x + s * 0.25f, foot - s * 0.64f, p)
+        reset()
+    }
+
+    // ------------------------------------------------------------------ personajes
+
+    /** Un personaje mirando a la derecha con los pies en [foot]. [s0] es la altura del caminante. */
+    private fun figure(c: Canvas, look: Look, x: Float, foot: Float, s0: Float) {
+        when (look.figure) {
+            Figure.PONY -> return pony(c, look, x, foot, s0)
+            Figure.CREATURE -> return creature(c, look, x, foot, s0)
+            else -> Unit
+        }
+        val tall = when (look.figure) {
+            Figure.HOBBIT -> 0.95f
+            Figure.DWARF -> 0.9f
+            Figure.ELF, Figure.LADY -> 1.3f
+            else -> 1.32f
+        }
+        val wide = when (look.figure) {
+            Figure.DWARF -> 1.45f
+            Figure.HOBBIT -> 1.12f
+            Figure.ELF, Figure.LADY -> 0.85f
+            else -> 1f
+        }
+        val s = s0 * tall
+        val robe = look.figure == Figure.WIZARD || look.figure == Figure.LADY
+        val skin = rgb(0xE2B790)
+        val coat = look.coat
+        val dark = mix(coat, Color.BLACK, 0.35f)
+        val bw = s * 0.13f * wide
+        val shoulder = foot - s * 0.72f
+        val waist = foot - s * 0.42f
+        val hem = if (robe) foot - s * 0.015f else foot - s * 0.27f
+        val hr = s * (if (look.figure == Figure.DWARF) 0.105f else 0.088f) * (if (look.figure == Figure.HOBBIT) 1.12f else 1f)
+        val hy = shoulder - hr * 0.95f
+
+        reset()
+        p.color = withAlpha(Color.BLACK, 0.25f)
+        rect.set(x - bw * 2.2f, foot - s * 0.035f, x + bw * 2.4f, foot + s * 0.045f)
+        c.drawOval(rect, p)
+
+        // --- Lo que va detrás del cuerpo
+        if (look.longHair) {
+            p.color = look.hair
+            rect.set(x - hr * 1.05f, hy - hr * 0.3f, x + hr * 0.15f, shoulder + s * 0.16f)
+            c.drawRoundRect(rect, hr * 0.5f, hr * 0.5f, p)
+        }
+        if (look.figure == Figure.RANGER || look.figure == Figure.WARRIOR || look.figure == Figure.ELF) {
+            path.reset()
+            path.moveTo(x - bw * 0.6f, shoulder - s * 0.02f)
+            path.quadTo(x - bw * 1.9f, waist, x - bw * 2.1f, foot - s * 0.16f)
+            path.lineTo(x - bw * 0.2f, foot - s * 0.22f)
+            path.close()
+            p.color = mix(dark, Color.BLACK, 0.15f)
+            c.drawPath(path, p)
+        }
+        if (look.prop == Prop.BOW) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = s * 0.022f
+            p.color = rgb(0x8A6238)
+            rect.set(x - bw * 2.1f, shoulder - s * 0.12f, x - bw * 0.2f, waist + s * 0.12f)
+            c.drawArc(rect, 100f, 160f, false, p)
+            p.strokeWidth = s * 0.006f
+            p.color = rgb(0xD8D0B8)
+            c.drawLine(x - bw * 1.15f, shoulder - s * 0.11f, x - bw * 1.15f, waist + s * 0.11f, p)
+            p.style = Paint.Style.FILL
+        }
+        if (look.prop == Prop.PANS) {
+            p.color = rgb(0x7A5A36)
+            rect.set(x - bw * 2.0f, shoulder + s * 0.0f, x - bw * 0.6f, waist + s * 0.02f)
+            c.drawRoundRect(rect, s * 0.03f, s * 0.03f, p)
+            p.color = rgb(0x4A4A4E)
+            c.drawCircle(x - bw * 1.95f, shoulder + s * 0.13f, s * 0.07f, p)
+            p.color = rgb(0x6A6A70)
+            c.drawCircle(x - bw * 1.95f, shoulder + s * 0.13f, s * 0.045f, p)
+        }
+
+        // --- Piernas y pies
+        if (!robe) {
+            p.color = mix(coat, Color.BLACK, 0.55f)
+            c.drawRect(x - bw * 0.75f, hem - s * 0.02f, x - bw * 0.12f, foot - s * 0.02f, p)
+            c.drawRect(x + bw * 0.12f, hem - s * 0.02f, x + bw * 0.75f, foot - s * 0.035f, p)
+            val feet = when {
+                look.figure == Figure.HOBBIT && look.head == Headwear.FEATHER_HAT -> look.trim
+                look.figure == Figure.HOBBIT -> skin
+                else -> rgb(0x3A2C22)
+            }
+            p.color = feet
+            val fw = if (look.figure == Figure.HOBBIT) bw * 1.05f else bw * 0.85f
+            rect.set(x - bw * 0.85f, foot - s * 0.05f, x - bw * 0.85f + fw, foot + s * 0.005f)
+            c.drawOval(rect, p)
+            rect.set(x + bw * 0.05f, foot - s * 0.065f, x + bw * 0.05f + fw, foot - s * 0.01f)
+            c.drawOval(rect, p)
+        }
+
+        // --- Cuerpo
+        path.reset()
+        path.moveTo(x - bw, shoulder)
+        path.lineTo(x + bw * 0.95f, shoulder)
+        path.quadTo(x + bw * 1.15f, (shoulder + hem) / 2, x + bw * (if (robe) 1.5f else 1.2f), hem)
+        path.lineTo(x - bw * (if (robe) 1.6f else 1.25f), hem)
+        path.quadTo(x - bw * 1.2f, (shoulder + hem) / 2, x - bw, shoulder)
+        path.close()
+        p.color = Color.BLACK // opaco: el degradado se multiplica por la opacidad de la pintura
+        p.shader = LinearGradient(
+            x - bw * 1.5f, 0f, x + bw * 1.5f, 0f,
+            if (lightLeft) mix(coat, Color.WHITE, 0.18f) else mix(coat, Color.BLACK, 0.3f),
+            if (lightLeft) mix(coat, Color.BLACK, 0.3f) else mix(coat, Color.WHITE, 0.18f), Shader.TileMode.CLAMP,
+        )
+        c.drawPath(path, p)
+        p.shader = null
+        if (look.trim != coat && look.figure == Figure.HOBBIT) {
+            // Chaleco
+            p.color = look.trim
+            rect.set(x - bw * 0.15f, shoulder + s * 0.01f, x + bw * 0.95f, waist + s * 0.02f)
+            c.drawRect(rect, p)
+        }
+        if (!robe || look.figure == Figure.WIZARD) {
+            p.color = if (look.figure == Figure.WIZARD) mix(coat, Color.BLACK, 0.45f) else rgb(0x4A3626)
+            c.drawRect(x - bw * 1.12f, waist, x + bw * 1.08f, waist + s * 0.035f, p)
+        }
+        if (look.prop == Prop.SWORD) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = s * 0.03f
+            p.color = rgb(0x2E2A28)
+            c.drawLine(x - bw * 0.3f, waist + s * 0.02f, x - bw * 1.9f, foot - s * 0.1f, p)
+            p.color = rgb(0xB8A070)
+            p.strokeWidth = s * 0.02f
+            c.drawLine(x - bw * 0.05f, waist - s * 0.03f, x - bw * 0.45f, waist + s * 0.07f, p)
+            p.style = Paint.Style.FILL
+        }
+
+        // --- Cabeza
+        p.color = look.hair
+        c.drawCircle(x - hr * 0.15f, hy - hr * 0.1f, hr * 1.02f, p)
+        p.color = skin
+        c.drawCircle(x + hr * 0.18f, hy + hr * 0.08f, hr * 0.85f, p)
+        if (look.head == Headwear.NONE || look.head == Headwear.FEATHER_HAT) {
+            // Flequillo
+            p.color = look.hair
+            rect.set(x - hr * 0.8f, hy - hr * 1.05f, x + hr * 1.0f, hy - hr * 0.3f)
+            c.drawArc(rect, 180f, 180f, true, p)
+        }
+        p.color = rgb(0x2A2018)
+        c.drawCircle(x + hr * 0.62f, hy - hr * 0.02f, hr * 0.11f, p)
+        if (look.beard > 0f) {
+            path.reset()
+            path.moveTo(x - hr * 0.05f, hy + hr * 0.25f)
+            path.lineTo(x + hr * 1.02f, hy + hr * 0.22f)
+            path.quadTo(x + hr * 0.9f, hy + hr * 0.7f + s * 0.3f * look.beard, x + hr * 0.25f, hy + hr * 0.9f + s * 0.32f * look.beard)
+            path.quadTo(x - hr * 0.1f, hy + hr * 0.6f, x - hr * 0.05f, hy + hr * 0.25f)
+            path.close()
+            p.color = look.beardColor
+            c.drawPath(path, p)
+        }
+        when (look.head) {
+            Headwear.HOOD -> {
+                p.color = dark
+                rect.set(x - hr * 1.3f, hy - hr * 1.3f, x + hr * 1.1f, hy + hr * 0.9f)
+                c.drawArc(rect, 160f, 220f, true, p)
+            }
+            Headwear.POINTY_HAT -> {
+                val hat = mix(coat, Color.BLACK, 0.2f)
+                p.color = hat
+                rect.set(x - hr * 1.9f, hy - hr * 1.0f, x + hr * 2.0f, hy - hr * 0.55f)
+                c.drawOval(rect, p)
+                path.reset()
+                path.moveTo(x - hr * 0.95f, hy - hr * 0.8f)
+                path.lineTo(x + hr * 1.05f, hy - hr * 0.8f)
+                path.quadTo(x + hr * 0.2f, hy - hr * 2.3f, x - hr * 1.6f, hy - hr * 3.7f)
+                path.close()
+                c.drawPath(path, p)
+            }
+            Headwear.HELMET -> {
+                p.color = look.trim
+                rect.set(x - hr * 1.15f, hy - hr * 1.25f, x + hr * 1.15f, hy + hr * 0.6f)
+                c.drawArc(rect, 180f, 180f, true, p)
+                p.color = mix(look.trim, Color.BLACK, 0.3f)
+                c.drawRect(x - hr * 1.15f, hy - hr * 0.4f, x + hr * 1.15f, hy - hr * 0.25f, p)
+            }
+            Headwear.FEATHER_HAT -> {
+                p.color = mix(coat, Color.BLACK, 0.35f)
+                rect.set(x - hr * 1.6f, hy - hr * 1.05f, x + hr * 1.7f, hy - hr * 0.65f)
+                c.drawOval(rect, p)
+                rect.set(x - hr * 0.9f, hy - hr * 1.85f, x + hr * 0.95f, hy - hr * 0.8f)
+                c.drawRoundRect(rect, hr * 0.3f, hr * 0.3f, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = hr * 0.22f
+                p.color = rgb(0x4A9A6A)
+                c.drawLine(x - hr * 0.6f, hy - hr * 1.6f, x - hr * 1.6f, hy - hr * 2.6f, p)
+                p.style = Paint.Style.FILL
+            }
+            Headwear.NONE -> Unit
+        }
+
+        // --- Brazo y lo que lleva en la mano
+        val handX = x + bw * 1.55f
+        val handY = waist - s * 0.02f
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = s * 0.07f * (if (look.figure == Figure.DWARF) 1.2f else 1f)
+        p.color = mix(coat, Color.BLACK, 0.18f)
+        c.drawLine(x + bw * 0.35f, shoulder + s * 0.05f, handX, handY, p)
+        p.style = Paint.Style.FILL
+        when (look.prop) {
+            Prop.STAFF -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = s * 0.035f
+                p.color = rgb(0x6B4A2B)
+                c.drawLine(handX + s * 0.04f, foot, handX - s * 0.02f, hy - hr * 1.6f, p)
+                p.style = Paint.Style.FILL
+            }
+            Prop.AXE -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = s * 0.035f
+                p.color = rgb(0x5A3E26)
+                val topY = shoulder - s * 0.12f
+                c.drawLine(handX, handY + s * 0.08f, handX - s * 0.04f, topY, p)
+                p.style = Paint.Style.FILL
+                p.color = rgb(0x9A9EA2)
+                path.reset()
+                path.moveTo(handX - s * 0.04f, topY + s * 0.02f)
+                path.quadTo(handX + s * 0.18f, topY - s * 0.06f, handX + s * 0.16f, topY + s * 0.14f)
+                path.lineTo(handX - s * 0.03f, topY + s * 0.1f)
+                path.close()
+                c.drawPath(path, p)
+            }
+            Prop.SHIELD -> {
+                p.color = look.trim
+                c.drawCircle(x + bw * 1.05f, waist - s * 0.05f, s * 0.15f, p)
+                p.color = rgb(0xB8A070)
+                c.drawCircle(x + bw * 1.05f, waist - s * 0.05f, s * 0.04f, p)
+            }
+            Prop.BOOK -> {
+                p.color = rgb(0x7A2E22)
+                rect.set(handX - s * 0.06f, handY - s * 0.09f, handX + s * 0.05f, handY + s * 0.04f)
+                c.drawRect(rect, p)
+            }
+            else -> Unit
+        }
+        p.color = skin
+        c.drawCircle(handX, handY, s * 0.032f, p)
+        reset()
+    }
+
+    /** Un poni con alforjas. */
+    private fun pony(c: Canvas, look: Look, x: Float, foot: Float, s: Float) {
+        val coat = look.coat
+        val bodyY = foot - s * 0.48f
+        reset()
+        p.color = withAlpha(Color.BLACK, 0.25f)
+        rect.set(x - s * 0.5f, foot - s * 0.035f, x + s * 0.55f, foot + s * 0.045f)
+        c.drawOval(rect, p)
+        // Patas
+        p.color = mix(coat, Color.BLACK, 0.25f)
+        for (lx in floatArrayOf(-0.36f, -0.22f, 0.2f, 0.33f)) {
+            c.drawRect(x + s * lx, bodyY, x + s * (lx + 0.075f), foot - s * (if (lx < 0) 0.0f else 0.015f), p)
+        }
+        p.color = rgb(0x2A2018)
+        for (lx in floatArrayOf(-0.36f, -0.22f, 0.2f, 0.33f)) {
+            c.drawRect(x + s * lx, foot - s * 0.04f, x + s * (lx + 0.075f), foot, p)
+        }
+        // Cola
+        p.color = look.hair
+        path.reset()
+        path.moveTo(x - s * 0.4f, bodyY - s * 0.1f)
+        path.quadTo(x - s * 0.62f, bodyY + s * 0.05f, x - s * 0.52f, bodyY + s * 0.3f)
+        path.lineTo(x - s * 0.42f, bodyY + s * 0.02f)
+        path.close()
+        c.drawPath(path, p)
+        // Cuerpo
+        rect.set(x - s * 0.44f, bodyY - s * 0.2f, x + s * 0.44f, bodyY + s * 0.12f)
+        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, mix(coat, Color.WHITE, 0.12f), mix(coat, Color.BLACK, 0.25f), Shader.TileMode.CLAMP)
+        c.drawOval(rect, p)
+        p.shader = null
+        // Cuello y cabeza
+        p.color = coat
+        path.reset()
+        path.moveTo(x + s * 0.22f, bodyY - s * 0.15f)
+        path.lineTo(x + s * 0.4f, bodyY - s * 0.5f)
+        path.lineTo(x + s * 0.52f, bodyY - s * 0.42f)
+        path.lineTo(x + s * 0.42f, bodyY - s * 0.02f)
+        path.close()
+        c.drawPath(path, p)
+        rect.set(x + s * 0.36f, bodyY - s * 0.58f, x + s * 0.66f, bodyY - s * 0.38f)
+        c.drawRoundRect(rect, s * 0.08f, s * 0.08f, p)
+        // Oreja, crin y ojo
+        path.reset()
+        path.moveTo(x + s * 0.4f, bodyY - s * 0.55f)
+        path.lineTo(x + s * 0.42f, bodyY - s * 0.67f)
+        path.lineTo(x + s * 0.47f, bodyY - s * 0.56f)
+        path.close()
+        c.drawPath(path, p)
+        p.color = look.hair
+        path.reset()
+        path.moveTo(x + s * 0.38f, bodyY - s * 0.55f)
+        path.lineTo(x + s * 0.2f, bodyY - s * 0.16f)
+        path.lineTo(x + s * 0.27f, bodyY - s * 0.14f)
+        path.lineTo(x + s * 0.43f, bodyY - s * 0.48f)
+        path.close()
+        c.drawPath(path, p)
+        p.color = rgb(0x1A1410)
+        c.drawCircle(x + s * 0.5f, bodyY - s * 0.5f, s * 0.018f, p)
+        // Alforjas y manta
+        p.color = rgb(0x7A3A2A)
+        rect.set(x - s * 0.18f, bodyY - s * 0.23f, x + s * 0.12f, bodyY - s * 0.12f)
+        c.drawRect(rect, p)
+        p.color = rgb(0x8A6A3A)
+        rect.set(x - s * 0.2f, bodyY - s * 0.14f, x - s * 0.02f, bodyY + s * 0.06f)
+        c.drawRoundRect(rect, s * 0.03f, s * 0.03f, p)
+        rect.set(x + s * 0.0f, bodyY - s * 0.14f, x + s * 0.16f, bodyY + s * 0.04f)
+        c.drawRoundRect(rect, s * 0.03f, s * 0.03f, p)
+        reset()
+    }
+
+    /** Una criatura flaca, agachada, de ojos enormes. */
+    private fun creature(c: Canvas, look: Look, x: Float, foot: Float, s: Float) {
+        val skin = look.coat
+        val limb = mix(skin, Color.BLACK, 0.15f)
+        reset()
+        p.color = withAlpha(Color.BLACK, 0.25f)
+        rect.set(x - s * 0.3f, foot - s * 0.03f, x + s * 0.35f, foot + s * 0.04f)
+        c.drawOval(rect, p)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = s * 0.045f
+        p.color = limb
+        // Piernas dobladas
+        c.drawLine(x - s * 0.12f, foot - s * 0.3f, x - s * 0.02f, foot - s * 0.18f, p)
+        c.drawLine(x - s * 0.02f, foot - s * 0.18f, x - s * 0.16f, foot - s * 0.01f, p)
+        c.drawLine(x + s * 0.02f, foot - s * 0.3f, x + s * 0.14f, foot - s * 0.17f, p)
+        c.drawLine(x + s * 0.14f, foot - s * 0.17f, x + s * 0.06f, foot - s * 0.01f, p)
+        p.style = Paint.Style.FILL
+        // Cuerpo encorvado
+        p.color = skin
+        rect.set(x - s * 0.2f, foot - s * 0.52f, x + s * 0.12f, foot - s * 0.24f)
+        c.drawOval(rect, p)
+        p.color = rgb(0x4A4236)
+        rect.set(x - s * 0.18f, foot - s * 0.33f, x + s * 0.1f, foot - s * 0.24f)
+        c.drawRect(rect, p)
+        // Brazo largo hacia delante
+        p.style = Paint.Style.STROKE
+        p.color = limb
+        c.drawLine(x + s * 0.02f, foot - s * 0.44f, x + s * 0.2f, foot - s * 0.26f, p)
+        c.drawLine(x + s * 0.2f, foot - s * 0.26f, x + s * 0.27f, foot - s * 0.04f, p)
+        p.style = Paint.Style.FILL
+        // Cabeza grande y calva, con ojos enormes
+        val hx = x + s * 0.12f
+        val hy = foot - s * 0.55f
+        p.color = skin
+        c.drawCircle(hx, hy, s * 0.1f, p)
+        p.color = look.hair
+        c.drawCircle(hx - s * 0.04f, hy - s * 0.04f, s * 0.05f, p)
+        p.color = rgb(0xD8E0B8)
+        c.drawCircle(hx + s * 0.055f, hy - s * 0.005f, s * 0.035f, p)
+        p.color = rgb(0x2A3A5A)
+        c.drawCircle(hx + s * 0.07f, hy - s * 0.005f, s * 0.018f, p)
         reset()
     }
 

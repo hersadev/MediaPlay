@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlin.random.Random
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
@@ -136,19 +137,21 @@ class StoreTest {
     }
 
     @Test
-    fun widgetSoloAvisaDeInactividadA14Dias() {
+    fun widgetEsperaConCarinoTrasDosDiasSinCaminar() {
+        store.setCompanionDays(0)
         val now = System.currentTimeMillis()
         val day = 86_400_000L
         assertEquals("", store.snapshot(now).widgetNotice()) // sin datos: no dice nada
 
-        store.add(3.0, now - 13 * day)
-        val s13 = store.snapshot(now)
-        assertFalse(s13.inactive)
-        assertEquals("", s13.widgetNotice())
+        store.add(3.0, now - day)
+        val s1 = store.snapshot(now)
+        assertFalse(s1.inactive)
+        assertEquals("", s1.widgetNotice())
 
-        val s14 = store.snapshot(now + day)
-        assertTrue(s14.inactive)
-        assertEquals("Llevas 14 días sin caminar", s14.widgetNotice())
+        val s2 = store.snapshot(now + day)
+        assertTrue(s2.inactive)
+        assertEquals("Tu caminante te espera en La Comarca", s2.widgetNotice())
+        assertFalse(s2.widgetNotice().contains("sin caminar")) // nada de reproches
     }
 
     @Test
@@ -358,5 +361,271 @@ class StoreTest {
         val medianoche = LocalDateTime.of(2026, 12, 21, 23, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
         assertEquals(73.0, Sun.at(madrid, mediodiaVerano).elevation, 1.5)
         assertTrue(Sun.at(madrid, medianoche).elevation < -40)
+    }
+
+    // ---------- Hitos ----------
+
+    @Test
+    fun ningunTramoSinNadaDuraMasDe50Km() {
+        val points = (Route.zones.map { it.startKm } + Route.waypoints.map { it.km } + Route.TOTAL_KM).sorted()
+        val gaps = points.zipWithNext { a, b -> b - a }
+        assertTrue("Tramo máximo: ${gaps.max()}", gaps.all { it <= 50.0 })
+        // Ningún hito cae justo en el inicio de una zona (se taparía con la pantalla de zona).
+        assertTrue(Route.waypoints.none { w -> Route.zones.any { it.startKm == w.km } })
+        assertEquals(Route.waypoints.map { it.km }.sorted(), Route.waypoints.map { it.km })
+    }
+
+    @Test
+    fun pasarPorUnHitoLoDejaPendienteHastaQueSeVe() {
+        val r = store.add(26.0)
+        assertEquals(listOf("La Colina queda atrás"), r.waypoints.map { it.name })
+        assertEquals("La Colina queda atrás", store.pendingWaypoint()?.name)
+        store.clearWaypoint()
+        assertNull(store.pendingWaypoint())
+        assertEquals("📍 Próximo hito: La balsadera, a 29 km", store.snapshot().waypointLine())
+    }
+
+    @Test
+    fun deshacerAntesDelHitoQuitaElAviso() {
+        store.add(20.0)
+        store.add(10.0)
+        store.undo()
+        assertNull(store.pendingWaypoint())
+    }
+
+    // ---------- Bienvenida ----------
+
+    @Test
+    fun daLaBienvenidaAlVolverTrasTresDias() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        assertFalse(store.add(1.0, now - 5 * day).welcomeBack) // la primera vez no hay «vuelta»
+        assertFalse(store.add(1.0, now - 4 * day).welcomeBack)
+        val back = store.add(1.0, now)
+        assertTrue(back.welcomeBack)
+        assertTrue(back.highlights().first().startsWith("👋"))
+        assertFalse(store.add(1.0, now).welcomeBack)
+    }
+
+    // ---------- Pasos ----------
+
+    @Test
+    fun losPasosSumanSoloLoNuevoDesdeQueSeActivan() {
+        val now = System.currentTimeMillis()
+        val today = epochDay(now)
+        assertNull(store.applySteps(mapOf(today to 5000L), now)) // desactivado: no hace nada
+
+        store.setStepsOn(true, now)
+        // Los días anteriores a activarlo no cuentan; hoy, 2.600 pasos = 2 km (zancada normal).
+        val r = store.applySteps(mapOf(today - 1 to 9000L, today to 2600L), now)!!
+        assertEquals(2.0, r.km, 1e-9)
+        assertEquals(2.0, store.total(), 0.0)
+        assertTrue(store.lastEntry()!!.steps)
+
+        // La misma lectura otra vez no suma nada; 650 pasos más, medio km.
+        assertNull(store.applySteps(mapOf(today to 2600L), now))
+        assertEquals(0.5, store.applySteps(mapOf(today to 3250L), now)!!.km, 1e-9)
+
+        // Menos de 0,1 km no se apunta todavía, pero tampoco se pierde.
+        assertNull(store.applySteps(mapOf(today to 3300L), now))
+        assertEquals(0.1, store.applySteps(mapOf(today to 3400L), now)!!.km, 1e-9)
+    }
+
+    @Test
+    fun deshacerUnaEntradaDePasosNoLaVuelveASumar() {
+        val now = System.currentTimeMillis()
+        val today = epochDay(now)
+        store.setStepsOn(true, now)
+        store.applySteps(mapOf(today to 1300L), now)
+        store.undo()
+        assertNull(store.applySteps(mapOf(today to 1300L), now))
+        assertEquals(0.0, store.total(), 0.0)
+    }
+
+    @Test
+    fun lospasosDeAyerSeApuntanEnSuDia() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        store.setStepsOn(true, now - day)
+        store.applySteps(mapOf(epochDay(now - day) to 1300L), now)
+        val e = store.lastEntry()!!
+        assertTrue(e.dated)
+        assertEquals(epochDay(now - day), epochDay(e.t))
+    }
+
+    @Test
+    fun laCopiaGuardaLosPasosYaSumados() {
+        val now = System.currentTimeMillis()
+        val today = epochDay(now)
+        store.setStepsOn(true, now)
+        store.applySteps(mapOf(today to 1300L), now)
+        val json = store.exportJson()
+        store.reset()
+        store.importJson(json)
+        assertTrue(store.lastEntry()!!.steps)
+        assertNull(store.applySteps(mapOf(today to 1300L), now))
+    }
+
+    // ---------- Compañeros ----------
+
+    @Test
+    fun elCompaneroLlegaSeQuedaUnDiaYVuelveAlCabo() {
+        val h = 3_600_000L
+        val t0 = System.currentTimeMillis()
+        val rnd = Random(7)
+        assertNull(store.companion(t0, rnd)) // el primero se programa para dentro de unas horas
+        val arrive = store.nextCompanionChange(t0)!!
+        assertTrue(arrive in t0 + 2 * h..t0 + 22 * h)
+
+        val v = store.companion(arrive, rnd)!!
+        assertFalse(v.seen)
+        assertEquals(arrive + Companions.STAY_MS, v.until)
+        assertEquals(v.character.id, store.companion(arrive + 23 * h, rnd)!!.character.id)
+        // Mientras está, el widget se repinta cada 4 horas para cambiar de frase, y al marcharse.
+        assertEquals(arrive + 4 * h, store.nextCompanionChange(arrive + h))
+        assertEquals(v.until, store.nextCompanionChange(arrive + 21 * h))
+
+        // A las 24 horas se marcha, y el siguiente llega entre 4 y 6 días después (cada 5 por defecto).
+        assertNull(store.companion(v.until, rnd))
+        val next = store.nextCompanionChange(v.until)!!
+        assertTrue((next - arrive) / 86_400_000.0 in 3.5..6.9)
+        val v2 = store.companion(next, rnd)!!
+        assertTrue(v2.character.id != v.character.id) // no repite el mismo seguido
+    }
+
+    @Test
+    fun losCompanerosLleganSiempreDeDia() {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+        // Se prueba la primera llegada desde cualquier hora del día, también de noche.
+        for (hour in 0 until 24) {
+            ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().commit()
+            val st = Store(ctx)
+            var t = today.atTime(hour, 30).atZone(zone).toInstant().toEpochMilli()
+            val rnd = Random(hour)
+            st.companion(t, rnd)
+            repeat(6) {
+                t = st.nextCompanionChange(t)!!
+                val v = st.companion(t, rnd) ?: return@repeat
+                val h = java.time.Instant.ofEpochMilli(v.from).atZone(zone).hour
+                assertTrue("Llega a las $h (empezando a las $hour)", h in 9 until 20)
+                assertTrue(v.from > today.atTime(hour, 30).atZone(zone).toInstant().toEpochMilli())
+                t = v.until
+            }
+        }
+    }
+
+    @Test
+    fun soloAparecenCompanerosDeEsteTramoYNuncaTuPersonaje() {
+        val rnd = Random(3)
+        store.setHero("sam")
+        var t = System.currentTimeMillis()
+        store.companion(t, rnd) // programa la primera llegada
+        repeat(40) {
+            t = store.nextCompanionChange(t)!!
+            store.companion(t, rnd)?.let { v ->
+                assertTrue(v.character.id != "sam")
+                assertTrue(v.character.fromKm <= 0.0) // en la Comarca solo los que salen desde el principio
+                t = v.until
+            }
+        }
+    }
+
+    @Test
+    fun sinCompanerosNoLlegaNadie() {
+        store.setCompanionDays(0)
+        assertNull(store.companion(System.currentTimeMillis() + 30L * 86_400_000L))
+        assertNull(store.nextCompanionChange())
+    }
+
+    @Test
+    fun elCompaneroHablaEnElWidget() {
+        val t = store.nextCompanionChange(System.currentTimeMillis().also { store.companion(it) })!!
+        val s = store.snapshot(t)
+        val c = s.companion!!.character
+        assertTrue(s.companionSays(t).startsWith("${c.emoji} ${c.name}: «"))
+        store.setCompanionDays(0)
+        assertEquals("", store.snapshot(t).companionSays(t))
+    }
+
+    @Test
+    fun elegirPersonajeDespideAlCompaneroSiEsElMismo() {
+        val t0 = System.currentTimeMillis()
+        store.companion(t0)
+        val t = store.nextCompanionChange(t0)!!
+        val v = store.companion(t)!!
+        store.setHero(v.character.id)
+        assertEquals(v.character.id, store.hero()!!.id)
+        assertTrue(store.companion(t)?.character?.id != v.character.id)
+    }
+
+    @Test
+    fun cambiaDeFraseCada4HorasSinRepetirEnLaVisita() {
+        val h = 3_600_000L
+        val from = System.currentTimeMillis()
+        for (c in Companions.all) {
+            val v = Visit(c, from, from + Companions.STAY_MS, seen = true)
+            val said = (0 until 6).map { v.line(from + it * 4 * h + 30 * 60_000L) }
+            assertEquals(c.name, 6, said.toSet().size)
+            assertEquals(said[0], v.line(from + 3 * h)) // dentro del mismo tramo, la misma
+            assertEquals(from + 8 * h, v.nextLineAt(from + 5 * h))
+        }
+    }
+
+    @Test
+    fun todosLosPersonajesTienenFrasesYUnTramoValido() {
+        assertEquals(Companions.all.size, Companions.all.map { it.id }.toSet().size)
+        for (c in Companions.all) {
+            assertTrue("${c.name}: ${c.lines.size} frases", c.lines.size >= 8)
+            assertEquals(c.name, c.lines.size, c.lines.toSet().size)
+            assertTrue(c.fromKm < c.toKm)
+        }
+        // En cualquier punto del viaje hay al menos tres posibles compañeros.
+        var km = 0.0
+        while (km <= Route.TOTAL_KM) {
+            assertTrue("km $km", Companions.candidates(km).size >= 3)
+            km += 10
+        }
+    }
+
+    // ---------- Recordatorios ----------
+
+    @Test
+    fun recuerdaALos2_4Y7DiasYLuegoCadaSemana() {
+        store.setCompanionDays(0)
+        val day = 86_400_000L
+        val t0 = System.currentTimeMillis()
+        store.add(1.0, t0)
+        assertNull(store.reminderDue(t0 + 2 * day)) // desactivado
+        store.setRemindersOn(true)
+        val due = (1..21).filter { store.reminderDue(t0 + it * day) != null }
+        assertEquals(listOf(2, 4, 7, 14, 21), due)
+
+        // No repite el mismo día.
+        assertTrue(store.reminderDue(t0 + 2 * day) != null)
+        store.markReminded(t0 + 2 * day)
+        assertNull(store.reminderDue(t0 + 2 * day))
+    }
+
+    @Test
+    fun elRecordatorioLoDaElCompaneroSiHayUno() {
+        store.setRemindersOn(true)
+        val day = 86_400_000L
+        val t0 = System.currentTimeMillis()
+        store.companion(t0)
+        val arrive = store.nextCompanionChange(t0)!!
+        store.add(1.0, arrive - 2 * day) // dos días sin caminar justo cuando llega
+        val v = store.companion(arrive)!!
+        val msg = store.reminderDue(arrive)!!
+        assertTrue(msg, msg.contains(v.character.name))
+    }
+
+    @Test
+    fun laHoraDelRecordatorioEsHoyOMañana() {
+        val zone = java.time.ZoneId.systemDefault()
+        val noon = java.time.LocalDate.now().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val evening = Alarms.nextReminder(18 * 60, noon)
+        assertEquals(6 * 3_600_000L, evening - noon)
+        assertEquals(evening + 86_400_000L, Alarms.nextReminder(18 * 60, evening))
     }
 }

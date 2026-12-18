@@ -7,10 +7,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.floor
 import kotlin.math.roundToLong
+import kotlin.random.Random
 
-/** Una entrada de km. [dated] = se apuntó para otro día (su hora no es real: solo cuenta la fecha). */
-data class Entry(val t: Long, val km: Double, val dated: Boolean = false)
+/**
+ * Una entrada de km. [dated] = se apuntó para otro día (su hora no es real: solo cuenta la fecha).
+ * [steps] = la sumó la app a partir de los pasos de Health Connect.
+ */
+data class Entry(val t: Long, val km: Double, val dated: Boolean = false, val steps: Boolean = false)
 
 /**
  * Un premio. [km] es el punto del viaje en el que se desbloquea: es interno y no se muestra.
@@ -28,8 +33,45 @@ class Reward(
     val redeemed: Boolean get() = redeemedAt != 0L
 }
 
-class AddResult(val total: Double, val before: Double, val newZone: Zone?, val unlocked: List<Reward>) {
+class AddResult(
+    val total: Double,
+    val before: Double,
+    val newZone: Zone?,
+    val unlocked: List<Reward>,
+    val waypoints: List<Waypoint> = emptyList(),
+    /** Días que llevabas sin apuntar nada antes de esta entrada (null si es la primera). */
+    val daysAway: Long? = null,
+) {
     val finishedNow: Boolean get() = before < Route.TOTAL_KM && total >= Route.TOTAL_KM
+
+    /** Vuelves tras unos días sin caminar: toca darte la bienvenida, no reñirte. */
+    val welcomeBack: Boolean get() = (daysAway ?: 0) >= Snapshot.WELCOME_BACK_DAYS
+
+    val km: Double get() = total - before
+
+    /** Mensajes para avisar de lo que ha pasado al sumar (sin el total). */
+    fun highlights(): List<String> = buildList {
+        if (welcomeBack) add("👋 ¡Qué bien verte de nuevo en el camino!")
+        newZone?.let { add("✨ Entras en ${it.name}") }
+        waypoints.forEach { add("📍 Hito: ${it.name}") }
+        unlocked.forEach { add("🎁 ¡Premio desbloqueado: ${it.name}!") }
+        if (finishedNow) add("🌋 ¡Has llegado al Monte del Destino!")
+    }
+
+    companion object {
+        /** Junta varias sumas seguidas (p. ej. los pasos de varios días) en una sola. */
+        fun merge(list: List<AddResult>): AddResult? {
+            if (list.isEmpty()) return null
+            return AddResult(
+                total = list.last().total,
+                before = list.first().before,
+                newZone = list.mapNotNull { it.newZone }.lastOrNull(),
+                unlocked = list.flatMap { it.unlocked },
+                waypoints = list.flatMap { it.waypoints },
+                daysAway = list.first().daysAway,
+            )
+        }
+    }
 }
 
 class Snapshot(
@@ -47,10 +89,17 @@ class Snapshot(
     val todayKm: Double = 0.0,
     /** Días de camino contando hoy (1 = empezaste hoy). 0 si aún no hay entradas. */
     val daysOnRoad: Long = 0,
+    /** Quien camina contigo ahora, si hay alguien. */
+    val companion: Visit? = null,
+    /** El personaje que has elegido ser; null = el caminante encapuchado. */
+    val hero: Character? = null,
 ) {
     companion object {
-        /** A partir de cuántos días sin apuntar nada avisa el widget. */
-        const val INACTIVE_DAYS = 14
+        /** A partir de cuántos días sin apuntar nada te espera el caminante en el widget. */
+        const val INACTIVE_DAYS = 2
+
+        /** Tras cuántos días sin caminar se da la bienvenida al volver. */
+        const val WELCOME_BACK_DAYS = 3
 
         /** Días de camino necesarios antes de calcular la llegada (con menos, el ritmo engaña). */
         const val MIN_DAYS_FOR_ETA = 3
@@ -64,6 +113,13 @@ class Snapshot(
     val available: List<Reward> get() = rewards.filter { !it.redeemed && total >= it.km }
     val nextReward: Reward? get() = rewards.filter { !it.redeemed && it.km > total }.minByOrNull { it.km }
     private val target: String get() = next?.name ?: "la cima"
+
+    /** Siguiente hito de esta zona, si queda alguno antes de la siguiente. */
+    val nextWaypoint: Waypoint? get() = if (finished) null else Route.nextWaypoint(total)
+
+    /** Línea del próximo hito; vacía si no queda ninguno en esta zona. */
+    fun waypointLine(): String =
+        nextWaypoint?.let { "📍 Próximo hito: ${it.name}, a ${Fmt.km(it.km - total)} km" } ?: ""
 
     /** Etiqueta del widget con los km de hoy; vacía si hoy no se ha caminado. */
     fun todayLine(): String = if (todayKm > 0) "Hoy +${Fmt.km(todayKm)} km" else ""
@@ -85,15 +141,22 @@ class Snapshot(
     }
 
     /** Zona y km hasta la siguiente, versión corta para el widget. */
+    /** Frase del compañero para el widget y la app; vacía si hoy caminas sin compañía. */
+    fun companionSays(now: Long): String =
+        companion?.let { "${it.character.emoji} ${it.character.name}: «${it.line(now)}»" } ?: ""
+
     fun widgetZoneLine(): String = when {
         finished -> "Zona ${zone.index + 1} de ${Route.zones.size} · ¡viaje completado!"
         next == null -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la cima"
         else -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la siguiente"
     }
 
-    /** Aviso del widget: solo tras 14 días sin caminar. Vacío en otro caso (el widget lo oculta). */
-    fun widgetNotice(): String =
-        if (inactive && !finished) "Llevas $daysSinceLast días sin caminar" else ""
+    /** Aviso amable del widget tras unos días sin caminar. Vacío en otro caso (el widget lo oculta). */
+    fun widgetNotice(): String = when {
+        !inactive || finished -> ""
+        companion != null -> "${companion.character.name} te espera en ${zone.name}"
+        else -> "Tu caminante te espera en ${zone.name}"
+    }
 
     /** Línea de premio del widget: solo si ya hay uno para canjear. Nunca dice cuál es el siguiente. */
     fun rewardLine(): String = available.firstOrNull()?.let { "🎁 Premio disponible: ${it.name}" } ?: ""
@@ -111,6 +174,19 @@ class Store(context: Context) {
         /** Entradas que se conservan una a una (las más antiguas se suman a un total fijo). */
         const val MAX_ENTRIES = 1000
         const val APP_ID = "ruta-del-anillo"
+
+        /** Pasos por km según la zancada: corta, normal y larga. */
+        val STEPS_PER_KM = intArrayOf(1500, 1300, 1150)
+
+        /** Cada cuántos días (más o menos) llega un compañero. 0 = nunca. */
+        val COMPANION_DAYS = intArrayOf(0, 3, 5, 7, 10)
+        const val DEFAULT_COMPANION_DAYS = 5
+
+        /** Días sin caminar tras los que se envía el recordatorio (y luego cada semana). */
+        val REMIND_ON_DAYS = longArrayOf(2, 4, 7)
+
+        /** Para que el widget, las alarmas y la app no sumen a la vez. */
+        private val LOCK = Any()
     }
 
     // ---------- Kilómetros ----------
@@ -127,17 +203,18 @@ class Store(context: Context) {
      * Suma km. [day] (días desde 1970, como [epochDay]) sirve para apuntarlos en un día pasado;
      * sin él, o si es hoy, cuentan como de ahora mismo.
      */
-    fun add(km: Double, now: Long = System.currentTimeMillis(), day: Long? = null): AddResult {
+    fun add(km: Double, now: Long = System.currentTimeMillis(), day: Long? = null, steps: Boolean = false): AddResult = synchronized(LOCK) {
         val list = entries()
         var base = baseKm()
         val before = r2(base + list.sumOf { it.km })
         val pastDay = day != null && day < epochDay(now)
+        val daysAway = if (pastDay) null else list.maxOfOrNull { it.t }?.let { epochDay(now) - epochDay(it) }
         val t = if (pastDay) {
             LocalDate.ofEpochDay(day!!).atTime(LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         } else {
             now
         }
-        list.add(Entry(t, km, dated = pastDay))
+        list.add(Entry(t, km, dated = pastDay, steps = steps))
         while (list.size > MAX_ENTRIES) base += list.removeAt(0).km
         val after = r2(before + km)
 
@@ -150,15 +227,17 @@ class Store(context: Context) {
         val za = Route.zoneIndexFor(after)
         if (za > zb) e.putInt("zoneIdx", za).putLong("zoneDay", epochDay(now)).putInt("celebrate", za)
         if (before < Route.TOTAL_KM && after >= Route.TOTAL_KM) e.putInt("celebrate", Route.zones.size)
+        val passed = Route.waypointsBetween(before, after)
+        if (passed.isNotEmpty()) e.putInt("waypoint", passed.last().index)
         e.commit()
 
         val unlocked = rewards().filter { !it.redeemed && it.km > before && it.km <= after }
-        return AddResult(after, before, if (za > zb) Route.zones[za] else null, unlocked)
+        return AddResult(after, before, if (za > zb) Route.zones[za] else null, unlocked, passed, daysAway)
     }
 
-    fun undo(): Entry? {
+    fun undo(): Entry? = synchronized(LOCK) {
         val list = entries()
-        if (list.isEmpty()) return null
+        if (list.isEmpty()) return@synchronized null
         val removed = list.removeAt(list.size - 1)
         p.edit().putString("entries", entriesJson(list).toString()).commit()
         return removed
@@ -182,11 +261,24 @@ class Store(context: Context) {
 
     fun clearCelebration() { p.edit().remove("celebrate").commit() }
 
+    /** Último hito por el que has pasado y que aún no se ha enseñado en la app. */
+    fun pendingWaypoint(): Waypoint? {
+        val i = p.getInt("waypoint", -1)
+        val w = Route.waypoints.getOrNull(i) ?: return null
+        if (total() < w.km) {
+            clearWaypoint()
+            return null
+        }
+        return w
+    }
+
+    fun clearWaypoint() { p.edit().remove("waypoint").commit() }
+
     fun reset() {
         val rw = rewards().onEach { it.redeemedAt = 0L }
         p.edit()
             .remove("base").remove("entries").remove("startedAt")
-            .remove("zoneIdx").remove("zoneDay").remove("celebrate")
+            .remove("zoneIdx").remove("zoneDay").remove("celebrate").remove("waypoint")
             .commit()
         saveRewards(reassign(rw, 0.0))
     }
@@ -333,6 +425,188 @@ class Store(context: Context) {
         p.edit().apply { if (ok) putLong("autoBackupAt", now) }.putBoolean("autoBackupFailed", !ok).commit()
     }
 
+    // ---------- Pasos (Health Connect) ----------
+
+    /** Si se suman los pasos de Health Connect. */
+    fun stepsOn(): Boolean = p.getLong("stepsSince", -1L) >= 0
+
+    /** Desde qué día (días desde 1970) se cuentan los pasos: los anteriores no se suman. */
+    fun stepsSince(): Long = p.getLong("stepsSince", -1L)
+
+    fun setStepsOn(on: Boolean, now: Long = System.currentTimeMillis()) {
+        p.edit().apply { if (on) putLong("stepsSince", epochDay(now)) else remove("stepsSince") }.commit()
+    }
+
+    /** Zancada: 0 = corta, 1 = normal, 2 = larga. */
+    fun stride(): Int = p.getInt("stride", 1).coerceIn(0, STEPS_PER_KM.size - 1)
+    fun setStride(i: Int) { p.edit().putInt("stride", i).commit() }
+    fun stepsPerKm(): Int = STEPS_PER_KM[stride()]
+
+    fun stepsSyncedAt(): Long = p.getLong("stepsSyncedAt", 0L)
+    fun setStepsSyncedAt(t: Long) { p.edit().putLong("stepsSyncedAt", t).commit() }
+
+    /** Pasos ya convertidos en km de cada día. */
+    private fun stepsCounted(): MutableMap<Long, Long> {
+        val o = JSONObject(p.getString("stepsCounted", null) ?: "{}")
+        return o.keys().asSequence().associate { it.toLong() to o.getLong(it) }.toMutableMap()
+    }
+
+    /**
+     * Suma los pasos nuevos de cada día ([daily]: día → pasos totales de ese día).
+     * Solo cuenta lo que no se había sumado antes, en tramos de 0,1 km; lo que sobra se suma
+     * la próxima vez. Si deshaces una entrada de pasos, no vuelve a sumarse.
+     */
+    fun applySteps(daily: Map<Long, Long>, now: Long = System.currentTimeMillis()): AddResult? = synchronized(LOCK) {
+        if (!stepsOn()) return@synchronized null
+        val since = stepsSince()
+        val today = epochDay(now)
+        val spk = stepsPerKm().toDouble()
+        val counted = stepsCounted()
+        val results = mutableListOf<AddResult>()
+        for ((day, steps) in daily.toSortedMap()) {
+            if (day < since || day > today) continue
+            val prev = counted[day] ?: 0L
+            val km = floor((steps - prev) / spk * 10) / 10
+            if (km < 0.1) continue
+            counted[day] = prev + Math.round(km * spk)
+            results += add(km, now, day = day, steps = true)
+        }
+        val keep = counted.filterKeys { it >= today - 60 }
+        p.edit().putString("stepsCounted", JSONObject(keep.mapKeys { it.key.toString() }).toString()).commit()
+        AddResult.merge(results)
+    }
+
+    // ---------- Tu personaje ----------
+
+    /** El personaje que has elegido ser; null = el caminante encapuchado. */
+    fun hero(): Character? = Companions.byId(p.getString("hero", null))
+
+    fun setHero(id: String?) {
+        val e = p.edit().apply { if (id == null) remove("hero") else putString("hero", id) }
+        // Si el compañero de hoy era ese mismo personaje, se despide.
+        if (id != null && p.getString("compId", null) == id) e.remove("compUntil")
+        e.commit()
+    }
+
+    // ---------- Compañeros ----------
+
+    /** Cada cuántos días llega un compañero, más o menos. 0 = nunca. */
+    fun companionDays(): Int = p.getInt("compDays", DEFAULT_COMPANION_DAYS)
+
+    fun setCompanionDays(days: Int) {
+        val e = p.edit().putInt("compDays", days).remove("compNext")
+        if (days == 0) e.remove("compId").remove("compFrom").remove("compUntil")
+        e.commit()
+    }
+
+    /**
+     * Quien camina contigo ahora. Si ya toca, llega uno nuevo al azar entre los que encajan en
+     * este punto del viaje; se queda [Companions.STAY_MS] (24 horas) y se programa el siguiente.
+     */
+    fun companion(now: Long = System.currentTimeMillis(), rnd: Random = Random.Default): Visit? = synchronized(LOCK) {
+        val days = companionDays()
+        if (days <= 0) return@synchronized null
+        val until = p.getLong("compUntil", 0L)
+        if (until > now) {
+            val c = Companions.byId(p.getString("compId", null))
+            if (c != null) return@synchronized Visit(c, p.getLong("compFrom", now), until, p.getBoolean("compSeen", true))
+        }
+        var next = p.getLong("compNext", 0L)
+        if (next == 0L) {
+            // El primero llega pronto, para que se vea que existen; los demás, cada [days] días.
+            next = daytime(now + (2 + rnd.nextInt(20)) * 3_600_000L, rnd)
+            p.edit().putLong("compNext", next).commit()
+        }
+        if (now < next) return@synchronized null
+        val last = p.getString("compId", null)
+        val hero = p.getString("hero", null)
+        val pool = Companions.candidates(total()).filter { it.id != hero }
+            .ifEmpty { Companions.all.filter { it.id != hero } }
+        val c = pool.filter { it.id != last }.ifEmpty { pool }.random(rnd)
+        val leave = now + Companions.STAY_MS
+        p.edit()
+            .putString("compId", c.id).putLong("compFrom", now).putLong("compUntil", leave)
+            .putBoolean("compSeen", false)
+            .putLong("compNext", nextArrival(now, days, rnd).coerceAtLeast(leave + 6 * 3_600_000L))
+            .commit()
+        Visit(c, now, leave, seen = false)
+    }
+
+    /**
+     * Las llegadas son siempre de día (de 9:00 a 20:00), para que el aviso no suene de madrugada.
+     * Si [t] cae de noche, pasa a la mañana siguiente (o a la de hoy, si es de madrugada).
+     */
+    private fun daytime(t: Long, rnd: Random): Long {
+        val zone = ZoneId.systemDefault()
+        val at = Instant.ofEpochMilli(t).atZone(zone)
+        if (at.hour in 9 until 20) return t
+        val day = if (at.hour >= 20) at.toLocalDate().plusDays(1) else at.toLocalDate()
+        return day.atTime(9 + rnd.nextInt(3), rnd.nextInt(60)).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** Un día entre [days] - 1 y [days] + 1 después, a una hora al azar entre las 9 y las 20. */
+    private fun nextArrival(from: Long, days: Int, rnd: Random): Long {
+        val zone = ZoneId.systemDefault()
+        val d = LocalDate.ofEpochDay(epochDay(from)).plusDays((days - 1 + rnd.nextInt(3)).toLong().coerceAtLeast(1))
+        return d.atTime(9 + rnd.nextInt(11), rnd.nextInt(60)).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    fun markCompanionSeen() { p.edit().putBoolean("compSeen", true).commit() }
+
+    /**
+     * Cuándo cambia algo del compañero (llega, cambia de frase o se va), para repintar el widget;
+     * null si están desactivados.
+     */
+    fun nextCompanionChange(now: Long = System.currentTimeMillis()): Long? {
+        if (companionDays() <= 0) return null
+        val until = p.getLong("compUntil", 0L)
+        if (until > now) {
+            val from = p.getLong("compFrom", now)
+            val nextLine = from + ((now - from).coerceAtLeast(0L) / Companions.LINE_MS + 1) * Companions.LINE_MS
+            return minOf(until, nextLine)
+        }
+        return p.getLong("compNext", 0L).takeIf { it > 0 }
+    }
+
+    // ---------- Recordatorios ----------
+
+    fun remindersOn(): Boolean = p.getBoolean("remind", false)
+    fun setRemindersOn(on: Boolean) { p.edit().putBoolean("remind", on).commit() }
+
+    /** Hora del recordatorio, en minutos desde medianoche (18:00 por defecto). */
+    fun remindAt(): Int = p.getInt("remindAt", 18 * 60)
+    fun setRemindAt(minutes: Int) { p.edit().putInt("remindAt", minutes).commit() }
+
+    /**
+     * Mensaje del recordatorio de hoy, o null si no toca: solo tras 2, 4 y 7 días sin caminar,
+     * y luego una vez por semana. Nunca dos veces el mismo día.
+     */
+    fun reminderDue(now: Long = System.currentTimeMillis()): String? {
+        if (!remindersOn()) return null
+        val s = snapshot(now)
+        val away = s.daysSinceLast ?: return null
+        if (s.finished) return null
+        val today = epochDay(now)
+        if (p.getLong("remindDay", -1L) == today) return null
+        val due = away in REMIND_ON_DAYS || (away > REMIND_ON_DAYS.last() && away % 7 == 0L)
+        if (!due) return null
+        return reminderText(s, today)
+    }
+
+    fun markReminded(now: Long = System.currentTimeMillis()) { p.edit().putLong("remindDay", epochDay(now)).commit() }
+
+    private fun reminderText(s: Snapshot, today: Long): String {
+        val next = s.nextWaypoint?.let { it.name to it.km - s.total } ?: s.next?.let { it.name to it.startKm - s.total }
+        val options = buildList {
+            s.companion?.let { add("${it.character.emoji} ${it.character.name} te espera en ${s.zone.name}. ¿Dais un paseo corto juntos?") }
+            add("Tu caminante descansa en ${s.zone.name}. Con 10 minutos de paseo ya avanzas.")
+            add("El camino sigue ahí, sin prisa. Medio kilómetro hoy también cuenta.")
+            next?.let { (name, km) -> add("Quedan ${Fmt.km(km)} km para $name. ¿Te acercas un poco hoy?") }
+        }
+        // Si hay compañero, siempre habla él; si no, se van turnando los demás.
+        return if (s.companion != null) options.first() else options[Math.floorMod(today, options.size.toLong()).toInt()]
+    }
+
     // ---------- Resumen para la pantalla y el widget ----------
 
     fun snapshot(now: Long = System.currentTimeMillis()): Snapshot {
@@ -357,6 +631,8 @@ class Store(context: Context) {
             todayKm = r2(list.filter { epochDay(it.t) == today }.sumOf { it.km }),
             daysOnRoad = if (started == 0L) 0 else (today - epochDay(started) + 1).coerceAtLeast(1),
             rewards = rewards(),
+            companion = companion(now),
+            hero = hero(),
         )
     }
 
@@ -383,6 +659,9 @@ class Store(context: Context) {
         put("rewards", rewardsJson(rewards()))
         put("city", cityIndex())
         put("rewardsRandom", rewardsRandom())
+        put("stride", stride())
+        hero()?.let { put("hero", it.id) }
+        put("stepsCounted", JSONObject(p.getString("stepsCounted", null) ?: "{}"))
     }.toString(2)
 
     /** Comprueba la copia y devuelve los km que contiene. Lanza una excepción si no es válida. */
@@ -403,24 +682,33 @@ class Store(context: Context) {
             .putLong("zoneDay", o.optLong("zoneDay", -1L))
             .putInt("city", o.optInt("city", 0))
             .putBoolean("rewardsRandom", o.optBoolean("rewardsRandom", false))
+            .putInt("stride", o.optInt("stride", 1))
+        if (o.has("hero")) e.putString("hero", o.getString("hero")) else e.remove("hero")
+        // Los pasos ya sumados viajan con la copia, para no volver a sumarlos en otro teléfono.
+        o.optJSONObject("stepsCounted")?.let { e.putString("stepsCounted", it.toString()) }
         o.optJSONArray("rewards")?.let {
             e.putString("rewards", it.toString())
             e.putBoolean("rewardsFixedV1", it.length() > 0 && it.getJSONObject(0).has("fixed"))
         }
-        e.remove("celebrate")
+        e.remove("celebrate").remove("waypoint")
         e.commit()
     }
 
     // ---------- JSON ----------
 
     private fun entriesJson(list: List<Entry>) = JSONArray().apply {
-        list.forEach { e -> put(JSONObject().put("t", e.t).put("km", e.km).apply { if (e.dated) put("d", true) }) }
+        list.forEach { e -> put(
+                JSONObject().put("t", e.t).put("km", e.km).apply {
+                    if (e.dated) put("d", true)
+                    if (e.steps) put("s", true)
+                },
+            ) }
     }
 
     private fun parseEntries(s: String?): MutableList<Entry> {
         if (s.isNullOrEmpty()) return mutableListOf()
         val a = JSONArray(s)
-        return MutableList(a.length()) { i -> a.getJSONObject(i).let { Entry(it.getLong("t"), it.getDouble("km"), it.optBoolean("d", false)) } }
+        return MutableList(a.length()) { i -> a.getJSONObject(i).let { Entry(it.getLong("t"), it.getDouble("km"), it.optBoolean("d", false), it.optBoolean("s", false)) } }
     }
 
     private fun rewardsJson(list: List<Reward>) = JSONArray().apply {
