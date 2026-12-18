@@ -137,6 +137,19 @@ class StoreTest {
     }
 
     @Test
+    fun widgetMuestraLosKmDeHoySoloSiLosHay() {
+        val now = System.currentTimeMillis()
+        store.add(7.0, now - 86_400_000L) // ayer
+        assertEquals("", store.snapshot(now).todayLine())
+        store.add(0.5, now)
+        store.add(1.0, now)
+        assertEquals("Hoy +1,5 km", store.snapshot(now).todayLine())
+        store.undo()
+        store.undo()
+        assertEquals("", store.snapshot(now).todayLine())
+    }
+
+    @Test
     fun premiosSalenEnElOrdenDeLaLista() {
         val third = store.rewards()[2]
         store.moveReward(third.id, -1)

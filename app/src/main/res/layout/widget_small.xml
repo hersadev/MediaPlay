@@ -49,12 +49,32 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/banner"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
             android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/today"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill_today"
+            android:paddingStart="8dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="2dp"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/banner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
             android:background="@drawable/widget_pill"
             android:paddingStart="8dp"
             android:paddingTop="2dp"
@@ -64,6 +84,7 @@
             android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -93,10 +114,9 @@
             android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
+            <TextView android:id="@+id/btnHalf" style="@style/WidgetBtn" android:text="+0,5" />
             <TextView android:id="@+id/btn1" style="@style/WidgetBtn" android:text="+1" />
-            <TextView android:id="@+id/btn2" style="@style/WidgetBtn" android:text="+2" />
             <TextView android:id="@+id/btn5" style="@style/WidgetBtn" android:text="+5" />
-            <TextView android:id="@+id/btnCustom" style="@style/WidgetBtn" android:text="+ km" />
 
             <ImageView
                 android:id="@+id/btnUndo"

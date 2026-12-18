@@ -32,6 +32,8 @@ class Snapshot(
     val rewards: List<Reward>,
     /** Días desde la última entrada (0 = hoy). null si no hay entradas. */
     val daysSinceLast: Long? = null,
+    /** Km apuntados hoy. */
+    val todayKm: Double = 0.0,
 ) {
     companion object {
         /** A partir de cuántos días sin apuntar nada avisa el widget. */
@@ -46,6 +48,9 @@ class Snapshot(
     val available: List<Reward> get() = rewards.filter { !it.redeemed && total >= it.km }
     val nextReward: Reward? get() = rewards.filter { !it.redeemed && it.km > total }.minByOrNull { it.km }
     private val target: String get() = next?.name ?: "la cima"
+
+    /** Etiqueta del widget con los km de hoy; vacía si hoy no se ha caminado. */
+    fun todayLine(): String = if (todayKm > 0) "Hoy +${Fmt.km(todayKm)} km" else ""
 
     fun zoneLine(): String = when {
         finished -> "Zona ${zone.index + 1} de ${Route.zones.size} · ¡viaje completado!"
@@ -267,6 +272,7 @@ class Store(context: Context) {
             rate = rate(list, today),
             newZoneToday = newZoneToday,
             daysSinceLast = list.lastOrNull()?.let { today - epochDay(it.t) },
+            todayKm = r2(list.filter { epochDay(it.t) == today }.sumOf { it.km }),
             rewards = rewards(),
         )
     }

@@ -16,8 +16,9 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 
 ### Widget
 
-- En tamaño 4×2 muestra el paisaje, la zona, los km, la barra de progreso y los botones.
-- En 4×3 o más grande añade la zona X de 21, la llegada estimada y el siguiente premio.
+- En tamaño 4×2 muestra el paisaje, la zona, los km, la barra de progreso y los botones +0,5, +1 y +5, más uno para deshacer lo último que sumaste.
+- Si hoy has caminado, una etiqueta indica los km de hoy. Si no, no aparece.
+- En 4×3 o más grande añade la zona X de 21 con los km que faltan para la siguiente, el premio que puedes canjear (si hay alguno) y un aviso si llevas 14 días sin caminar.
 - Al tocar el paisaje se abre la app.
 
 ## Compilar

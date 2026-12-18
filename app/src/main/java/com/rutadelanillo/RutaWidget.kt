@@ -69,6 +69,10 @@ class RutaWidget : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.banner, View.GONE)
             }
 
+            val today = s.todayLine()
+            rv.setTextViewText(R.id.today, today)
+            rv.setViewVisibility(R.id.today, if (today.isEmpty()) View.GONE else View.VISIBLE)
+
             if (large) {
                 rv.setTextViewText(R.id.info, s.widgetZoneLine())
                 val eta = s.widgetNotice()
@@ -83,18 +87,11 @@ class RutaWidget : AppWidgetProvider() {
                 context, 10, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val custom = PendingIntent.getActivity(
-                context, 11,
-                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_ADD_CUSTOM)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
             rv.setOnClickPendingIntent(R.id.scene, open)
             rv.setOnClickPendingIntent(R.id.top, open)
+            rv.setOnClickPendingIntent(R.id.btnHalf, add(context, 0.5, 3))
             rv.setOnClickPendingIntent(R.id.btn1, add(context, 1.0, 1))
-            rv.setOnClickPendingIntent(R.id.btn2, add(context, 2.0, 2))
             rv.setOnClickPendingIntent(R.id.btn5, add(context, 5.0, 5))
-            rv.setOnClickPendingIntent(R.id.btnCustom, custom)
             rv.setOnClickPendingIntent(
                 R.id.btnUndo,
                 PendingIntent.getBroadcast(
