@@ -93,6 +93,8 @@ class Snapshot(
     val companion: Visit? = null,
     /** El personaje que has elegido ser; null = el caminante encapuchado. */
     val hero: Character? = null,
+    /** Cómo quieres que te llamen; null si no has puesto nombre. */
+    val playerName: String? = null,
 ) {
     companion object {
         /** A partir de cuántos días sin apuntar nada te espera el caminante en el widget. */
@@ -141,9 +143,8 @@ class Snapshot(
     }
 
     /** Zona y km hasta la siguiente, versión corta para el widget. */
-    /** Frase del compañero para el widget y la app; vacía si hoy caminas sin compañía. */
-    fun companionSays(now: Long): String =
-        companion?.let { "${it.character.emoji} ${it.character.name}: «${it.line(now)}»" } ?: ""
+    /** Frase del compañero para el widget y la app (de noche, que descansa); vacía si caminas sin compañía. */
+    fun companionSays(now: Long): String = companion?.says(now, playerName) ?: ""
 
     fun widgetZoneLine(): String = when {
         finished -> "Zona ${zone.index + 1} de ${Route.zones.size} · ¡viaje completado!"
@@ -154,7 +155,9 @@ class Snapshot(
     /** Aviso amable del widget tras unos días sin caminar. Vacío en otro caso (el widget lo oculta). */
     fun widgetNotice(): String = when {
         !inactive || finished -> ""
+        companion != null && playerName != null -> "${companion.character.name} te espera en ${zone.name}, $playerName"
         companion != null -> "${companion.character.name} te espera en ${zone.name}"
+        playerName != null -> "El camino te espera en ${zone.name}, $playerName"
         else -> "Tu caminante te espera en ${zone.name}"
     }
 
@@ -184,6 +187,9 @@ class Store(context: Context) {
 
         /** Días sin caminar tras los que se envía el recordatorio (y luego cada semana). */
         val REMIND_ON_DAYS = longArrayOf(2, 4, 7)
+
+        /** Largo máximo del nombre, para que quepa en el widget. */
+        const val MAX_NAME = 20
 
         /** Para que el widget, las alarmas y la app no sumen a la vez. */
         private val LOCK = Any()
@@ -478,6 +484,15 @@ class Store(context: Context) {
 
     // ---------- Tu personaje ----------
 
+    /** Cómo quieres que te llamen; null si no has puesto nombre. */
+    fun playerName(): String? = p.getString("name", null)?.takeIf { it.isNotBlank() }
+
+    /** Guarda el nombre (sin espacios sobrantes y de 20 letras como mucho); vacío lo quita. */
+    fun setPlayerName(name: String?) {
+        val n = name?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_NAME)
+        p.edit().apply { if (n.isNullOrEmpty()) remove("name") else putString("name", n) }.commit()
+    }
+
     /** El personaje que has elegido ser; null = el caminante encapuchado. */
     fun hero(): Character? = Companions.byId(p.getString("hero", null))
 
@@ -561,9 +576,9 @@ class Store(context: Context) {
         if (companionDays() <= 0) return null
         val until = p.getLong("compUntil", 0L)
         if (until > now) {
-            val from = p.getLong("compFrom", now)
-            val nextLine = from + ((now - from).coerceAtLeast(0L) / Companions.LINE_MS + 1) * Companions.LINE_MS
-            return minOf(until, nextLine)
+            val c = Companions.byId(p.getString("compId", null)) ?: return until
+            val v = Visit(c, p.getLong("compFrom", now), until, seen = true)
+            return minOf(until, v.nextLineAt(now))
         }
         return p.getLong("compNext", 0L).takeIf { it > 0 }
     }
@@ -633,6 +648,7 @@ class Store(context: Context) {
             rewards = rewards(),
             companion = companion(now),
             hero = hero(),
+            playerName = playerName(),
         )
     }
 
@@ -661,6 +677,7 @@ class Store(context: Context) {
         put("rewardsRandom", rewardsRandom())
         put("stride", stride())
         hero()?.let { put("hero", it.id) }
+        playerName()?.let { put("name", it) }
         put("stepsCounted", JSONObject(p.getString("stepsCounted", null) ?: "{}"))
     }.toString(2)
 
@@ -684,6 +701,7 @@ class Store(context: Context) {
             .putBoolean("rewardsRandom", o.optBoolean("rewardsRandom", false))
             .putInt("stride", o.optInt("stride", 1))
         if (o.has("hero")) e.putString("hero", o.getString("hero")) else e.remove("hero")
+        if (o.has("name")) e.putString("name", o.getString("name")) else e.remove("name")
         // Los pasos ya sumados viajan con la copia, para no volver a sumarlos en otro teléfono.
         o.optJSONObject("stepsCounted")?.let { e.putString("stepsCounted", it.toString()) }
         o.optJSONArray("rewards")?.let {

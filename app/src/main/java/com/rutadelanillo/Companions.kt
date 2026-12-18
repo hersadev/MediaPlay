@@ -1,5 +1,9 @@
 package com.rutadelanillo
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
 /** Silueta de un compañero. */
 enum class Figure { HOBBIT, WIZARD, RANGER, ELF, DWARF, WARRIOR, LADY, PONY, CREATURE }
 
@@ -44,8 +48,12 @@ object Companions {
     /** Lo que dura la visita de un compañero. */
     const val STAY_MS = 24 * 60 * 60 * 1000L
 
-    /** Cada cuánto cambia de frase. */
+    /** Cada cuánto cambia de frase (contando solo las horas de día). */
     const val LINE_MS = 4 * 60 * 60 * 1000L
+
+    /** De noche (de 23:00 a 9:00) el compañero descansa: no habla y sus frases no avanzan. */
+    const val WAKE_HOUR = 9
+    const val SLEEP_HOUR = 23
 
     private const val END = Route.TOTAL_KM + 1
 
@@ -291,6 +299,21 @@ object Companions {
 
     fun byId(id: String?): Character? = all.firstOrNull { it.id == id }
 
+    /** Palabras que van siempre en mayúscula (nombres propios): si una frase empieza así, no se le antepone el nombre. */
+    private val properNames: Set<String> by lazy { all.flatMap { it.name.split(" ") }.toSet() }
+
+    /**
+     * La frase dicha a [name]: «Juanjo, un paso detrás de otro…». Sin nombre, o si la frase
+     * es una acotación «(Bill resopla…)» o empieza por un nombre propio, se deja como está.
+     */
+    fun addressed(line: String, name: String?): String {
+        if (name.isNullOrBlank() || line.startsWith("(")) return line
+        val lead = line.takeWhile { it == '¡' || it == '¿' }
+        val rest = line.drop(lead.length)
+        if (rest.takeWhile { it.isLetter() } in properNames) return line
+        return "$name, $lead${rest.replaceFirstChar { it.lowercase() }}"
+    }
+
     /** Los que pueden aparecer en este punto del viaje. */
     fun candidates(km: Double): List<Character> = all.filter { km >= it.fromKm && km < it.toKm }
 }
@@ -299,17 +322,59 @@ object Companions {
 class Visit(val character: Character, val from: Long, val until: Long, val seen: Boolean) {
     fun hoursLeft(now: Long): Int = ((until - now + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(0)
 
-    /**
-     * Lo que dice ahora. Cambia cada [Companions.LINE_MS] (4 horas) desde que llegó, sin repetir en
-     * la misma visita; empieza en una frase distinta según la hora de llegada.
-     */
-    fun line(now: Long): String {
-        val lines = character.lines
-        val start = Math.floorMod(from / 3_600_000L, lines.size.toLong())
-        val n = (now - from).coerceAtLeast(0L) / Companions.LINE_MS
-        return lines[Math.floorMod(start + n, lines.size.toLong()).toInt()]
+    /** Si ahora está descansando (de 23:00 a 9:00). */
+    fun asleep(now: Long): Boolean = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour.let {
+        it >= Companions.SLEEP_HOUR || it < Companions.WAKE_HOUR
     }
 
-    /** Cuándo cambia a la siguiente frase. */
-    fun nextLineAt(now: Long): Long = from + ((now - from).coerceAtLeast(0L) / Companions.LINE_MS + 1) * Companions.LINE_MS
+    /**
+     * Lo que dice ahora. Cambia cada [Companions.LINE_MS] (4 horas) de día desde que llegó: las
+     * horas de noche no cuentan, así que ninguna frase se gasta mientras duermes. No repite en la
+     * misma visita y empieza en una frase distinta según la hora de llegada.
+     */
+    fun line(now: Long, name: String? = null): String {
+        val lines = character.lines
+        val start = Math.floorMod(from / 3_600_000L, lines.size.toLong())
+        val n = awakeMs(now) / Companions.LINE_MS
+        val line = lines[Math.floorMod(start + n, lines.size.toLong()).toInt()]
+        // Te llama por tu nombre en una de cada dos frases, para que no canse.
+        return if (n % 2 == 0L) Companions.addressed(line, name) else line
+    }
+
+    /** Lo que se enseña en la app y el widget: la frase de día o que está descansando de noche. */
+    fun says(now: Long, name: String? = null): String = if (asleep(now)) {
+        "💤 ${character.name} descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00."
+    } else {
+        "${character.emoji} ${character.name}: «${line(now, name)}»"
+    }
+
+    /** Cuándo cambia lo que dice: la siguiente frase, la hora de dormir o la de despertar. */
+    fun nextLineAt(now: Long): Long {
+        val zone = ZoneId.systemDefault()
+        val at = Instant.ofEpochMilli(now).atZone(zone)
+        val day = at.toLocalDate()
+        if (asleep(now)) {
+            val wake = if (at.hour >= Companions.SLEEP_HOUR) day.plusDays(1) else day
+            return wake.atTime(Companions.WAKE_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        }
+        val nextLine = now + (Companions.LINE_MS - awakeMs(now) % Companions.LINE_MS)
+        val sleep = day.atTime(Companions.SLEEP_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        return minOf(nextLine, sleep)
+    }
+
+    /** Tiempo de día (de 9:00 a 23:00) que ha pasado desde que llegó. */
+    private fun awakeMs(now: Long): Long {
+        if (now <= from) return 0L
+        val zone = ZoneId.systemDefault()
+        var day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+        val last: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        var total = 0L
+        while (!day.isAfter(last)) {
+            val wake = day.atTime(Companions.WAKE_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+            val sleep = day.atTime(Companions.SLEEP_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+            total += (minOf(sleep, now) - maxOf(wake, from)).coerceAtLeast(0L)
+            day = day.plusDays(1)
+        }
+        return total
+    }
 }

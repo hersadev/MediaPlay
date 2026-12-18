@@ -481,9 +481,11 @@ class StoreTest {
         assertFalse(v.seen)
         assertEquals(arrive + Companions.STAY_MS, v.until)
         assertEquals(v.character.id, store.companion(arrive + 23 * h, rnd)!!.character.id)
-        // Mientras está, el widget se repinta cada 4 horas para cambiar de frase, y al marcharse.
-        assertEquals(arrive + 4 * h, store.nextCompanionChange(arrive + h))
-        assertEquals(v.until, store.nextCompanionChange(arrive + 21 * h))
+        // Mientras está, el widget se repinta al cambiar de frase (como mucho cada 4 horas) y al marcharse.
+        val change = store.nextCompanionChange(arrive + h)!!
+        assertEquals(minOf(v.until, v.nextLineAt(arrive + h)), change)
+        assertTrue(change <= arrive + 4 * h)
+        assertEquals(v.until, store.nextCompanionChange(v.until - 60_000L))
 
         // A las 24 horas se marcha, y el siguiente llega entre 4 y 6 días después (cada 5 por defecto).
         assertNull(store.companion(v.until, rnd))
@@ -559,17 +561,86 @@ class StoreTest {
         assertTrue(store.companion(t)?.character?.id != v.character.id)
     }
 
+    private fun at(day: Int, hour: Int, minute: Int = 0): Long =
+        java.time.LocalDate.now().plusDays(day.toLong()).atTime(hour, minute)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
     @Test
-    fun cambiaDeFraseCada4HorasSinRepetirEnLaVisita() {
-        val h = 3_600_000L
-        val from = System.currentTimeMillis()
+    fun cambiaDeFraseCada4HorasDeDiaYDescansaDeNoche() {
         for (c in Companions.all) {
-            val v = Visit(c, from, from + Companions.STAY_MS, seen = true)
-            val said = (0 until 6).map { v.line(from + it * 4 * h + 30 * 60_000L) }
-            assertEquals(c.name, 6, said.toSet().size)
-            assertEquals(said[0], v.line(from + 3 * h)) // dentro del mismo tramo, la misma
-            assertEquals(from + 8 * h, v.nextLineAt(from + 5 * h))
+            // Llega a las 10:00: frases a las 10, 14, 18 y 22; de 23 a 9 descansa; a las 9 sigue con la de las 22.
+            val v = Visit(c, at(0, 10), at(1, 10), seen = true)
+            val said = listOf(at(0, 10, 30), at(0, 14, 30), at(0, 18, 30), at(0, 22, 30)).map { v.line(it) }
+            assertEquals(c.name, 4, said.toSet().size)
+            assertEquals(said[0], v.line(at(0, 13, 59)))
+
+            assertFalse(v.asleep(at(0, 22, 59)))
+            assertTrue(v.asleep(at(0, 23, 0)))
+            assertTrue(v.asleep(at(1, 8, 59)))
+            assertTrue(v.says(at(1, 2)).startsWith("💤 ${c.name} descansa"))
+            assertFalse(v.says(at(1, 2)).contains("«"))
+            assertEquals(said[3], v.line(at(1, 9, 30))) // la noche no gasta frases
+
+            // El widget se repinta al cambiar de frase, al irse a dormir y al despertar.
+            assertEquals(at(0, 14), v.nextLineAt(at(0, 11)))
+            assertEquals(at(0, 23), v.nextLineAt(at(0, 22, 30)))
+            assertEquals(at(1, 9), v.nextLineAt(at(0, 23, 30)))
+            assertEquals(at(1, 9), v.nextLineAt(at(1, 3)))
         }
+    }
+
+    @Test
+    fun elNombreSeGuardaLimpioYViajaEnLaCopia() {
+        assertNull(store.playerName())
+        store.setPlayerName("  Juan   José  ")
+        assertEquals("Juan José", store.playerName())
+        store.setPlayerName("Un nombre larguísimo que no cabe")
+        assertEquals(Store.MAX_NAME, store.playerName()!!.length)
+        store.setPlayerName("Juanjo")
+        val json = store.exportJson()
+        store.setPlayerName("   ")
+        assertNull(store.playerName())
+        store.importJson(json)
+        assertEquals("Juanjo", store.playerName())
+    }
+
+    @Test
+    fun elCompaneroTeLlamaPorTuNombreSinRomperLaFrase() {
+        assertEquals("Juanjo, un paso detrás de otro.", Companions.addressed("Un paso detrás de otro.", "Juanjo"))
+        assertEquals("Juanjo, ¿ya es la hora?", Companions.addressed("¿Ya es la hora?", "Juanjo"))
+        assertEquals("Juanjo, ¡mira, una seta!", Companions.addressed("¡Mira, una seta!", "Juanjo"))
+        // Las acotaciones y las frases que empiezan por un nombre propio no se tocan.
+        assertEquals("(Bill resopla.)", Companions.addressed("(Bill resopla.)", "Juanjo"))
+        assertEquals("Sméagol conoce atajos.", Companions.addressed("Sméagol conoce atajos.", "Juanjo"))
+        assertEquals("Un paso.", Companions.addressed("Un paso.", null))
+
+        // Una de cada dos frases lleva el nombre.
+        val v = Visit(Companions.byId("sam")!!, at(0, 10), at(1, 10), seen = true)
+        val said = listOf(at(0, 10, 30), at(0, 14, 30), at(0, 18, 30), at(0, 22, 30)).map { v.line(it, "Juanjo") }
+        assertEquals(listOf(true, false, true, false), said.map { it.startsWith("Juanjo, ") })
+        assertTrue(v.says(at(0, 10, 30), "Juanjo").startsWith("🍲 Sam: «Juanjo, "))
+    }
+
+    @Test
+    fun elAvisoDelWidgetUsaTuNombre() {
+        store.setCompanionDays(0)
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        store.add(3.0, now - 2 * day)
+        store.setPlayerName("Juanjo")
+        assertEquals("El camino te espera en La Comarca, Juanjo", store.snapshot(now).widgetNotice())
+    }
+
+    @Test
+    fun siLlegaTardeLaNocheTampocoCuenta() {
+        val c = Companions.all.first()
+        // Llega a las 20:00: 20-23 una frase; a las 9:00 sigue la misma (lleva 3 h de día), a las 10:00 cambia.
+        val v = Visit(c, at(0, 20), at(1, 20), seen = true)
+        assertEquals(v.line(at(0, 20, 30)), v.line(at(1, 9, 30)))
+        assertTrue(v.line(at(0, 20, 30)) != v.line(at(1, 10, 30)))
+        assertEquals(at(1, 10), v.nextLineAt(at(1, 9, 30)))
+        val day = (0..10).map { v.line(at(1, 9 + it, 30)) }.toSet() + v.line(at(0, 21))
+        assertEquals(4, day.size) // 14 horas de día: cuatro frases por visita
     }
 
     @Test

@@ -118,6 +118,7 @@ class RenderTest {
         store.add(55.5)
         // Con personaje elegido y un compañero de visita, para ver su frase en el widget.
         store.setHero("sam")
+        store.setPlayerName("Juanjo")
         val now = System.currentTimeMillis()
         ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit()
             .putString("compId", "trancos").putLong("compFrom", now).putLong("compUntil", now + Companions.STAY_MS)

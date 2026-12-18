@@ -106,6 +106,7 @@ class MainActivity : Activity() {
     private lateinit var companionTitle: TextView
     private lateinit var companionText: TextView
     private lateinit var heroText: TextView
+    private lateinit var nameText: TextView
     private lateinit var companionDaysText: TextView
     private lateinit var stepsText: TextView
     private lateinit var stepsButtons: LinearLayout
@@ -332,6 +333,12 @@ class MainActivity : Activity() {
 
         val pc = card(root)
         pc.addView(text("Personajes", 18f, INK, bold = true, serif = true))
+        nameText = text("", 15f, ACCENT).apply {
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener { askName() }
+        }
+        pc.addView(nameText)
+        pc.addView(text("Los compañeros y los avisos te llamarán así.", 12f, MUTED))
         heroText = text("", 15f, ACCENT).apply {
             setPadding(0, dp(12), 0, dp(4))
             setOnClickListener { chooseHero() }
@@ -454,6 +461,7 @@ class MainActivity : Activity() {
         refreshAutoBackup()
         refreshCompanion(s)
         heroText.text = "Tu personaje: ${s.hero?.let { "${it.emoji} ${it.name}" } ?: "el caminante encapuchado"}  ›"
+        nameText.text = "Tu nombre: ${s.playerName ?: "sin poner"}  ›"
         val cd = store.companionDays()
         companionDaysText.text = "Compañeros: ${if (cd == 0) "nunca" else "cada $cd días, más o menos"}  ›"
         refreshSteps()
@@ -473,7 +481,8 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val h = v.hoursLeft(now)
         companionTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
-        companionText.text = "«${v.line(now)}»\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
+        val says = if (v.asleep(now)) "💤 Descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00." else "«${v.line(now, s.playerName)}»"
+        companionText.text = "$says\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
     }
 
     private fun refreshSteps() {
@@ -632,7 +641,7 @@ class MainActivity : Activity() {
     /** Lo que se enseña tras sumar: la zona o el hito nuevos, los premios, la bienvenida o un aviso breve. */
     private fun afterAdd(r: AddResult, short: String) {
         val extra = buildList {
-            if (r.welcomeBack) add("👋 ¡Qué bien verte de nuevo en el camino! Volver también es avanzar.")
+            if (r.welcomeBack) add("👋 ¡Qué bien verte de nuevo en el camino${withName()}! Volver también es avanzar.")
             r.unlocked.forEach { add("🎁 Premio desbloqueado: ${it.name}") }
         }
         when {
@@ -640,7 +649,7 @@ class MainActivity : Activity() {
             extra.isNotEmpty() -> {
                 celebrating = true
                 AlertDialog.Builder(this)
-                    .setTitle("¡Bien hecho!")
+                    .setTitle("¡Bien hecho${withName()}!")
                     .setMessage((listOf(short) + extra).joinToString("\n\n"))
                     .setPositiveButton("Seguir", null)
                     .setOnDismissListener { celebrating = false; showNext() }
@@ -723,7 +732,8 @@ class MainActivity : Activity() {
             addView(text("✨ Se une a tu camino", 13f, ACCENT, bold = true))
             addView(text("${c.emoji} ${c.name}", 24f, INK, bold = true, serif = true), lp(top = 2, bottom = 6))
             addView(text(c.intro, 15f, MUTED))
-            addView(text("«${v.line(System.currentTimeMillis())}»", 15f, INK), lp(top = 12))
+            val now = System.currentTimeMillis()
+            if (!v.asleep(now)) addView(text("«${v.line(now, store.playerName())}»", 15f, INK), lp(top = 12))
             addView(text("Estará contigo 24 horas. ¡Aprovecha para caminar juntos!", 14f, INK, bold = true), lp(top = 12))
         }
         AlertDialog.Builder(this)
@@ -750,7 +760,7 @@ class MainActivity : Activity() {
             addView(text(if (finished) "¡Has llegado al Monte del Destino!" else zone.name, 24f, INK, bold = true, serif = true), lp(top = 2, bottom = 6))
             addView(
                 text(
-                    if (finished) "Cada paso ha contado. El viaje ha terminado: date el gran premio que te has ganado."
+                    if (finished) "Cada paso ha contado${withName()}. El viaje ha terminado: date el gran premio que te has ganado."
                     else zone.blurb,
                     15f, MUTED,
                 ),
@@ -903,6 +913,42 @@ class MainActivity : Activity() {
             box.addView(moves)
         }
         dialog.show()
+    }
+
+    /** «, Juanjo» si has puesto nombre; nada si no. */
+    private fun withName(): String = store.playerName()?.let { ", $it" } ?: ""
+
+    private fun askName() {
+        val input = EditText(this).apply {
+            hint = "Cómo quieres que te llamen"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+            filters = arrayOf(android.text.InputFilter.LengthFilter(Store.MAX_NAME))
+            setText(store.playerName() ?: "")
+            setSelection(text.length)
+            setTextColor(INK)
+            setHintTextColor(MUTED)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Tu nombre")
+            .setView(padded(input))
+            .setPositiveButton("Guardar") { _, _ ->
+                store.setPlayerName(input.text.toString())
+                changed()
+                toast(store.playerName()?.let { "¡Hola, $it! Ya sé cómo llamarte." } ?: "Nombre quitado")
+            }
+            .setNegativeButton("Cancelar", null)
+            .apply {
+                if (store.playerName() != null) {
+                    setNeutralButton("Quitar") { _, _ ->
+                        store.setPlayerName(null)
+                        changed()
+                    }
+                }
+            }
+            .create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        input.requestFocus()
     }
 
     private fun chooseHero() {

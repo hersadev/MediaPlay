@@ -73,12 +73,13 @@ object Alarms {
         return context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
     }
 
-    fun notifyReminder(context: Context, text: String) = notify(context, ID_REMIND, "Ruta del anillo", text)
+    fun notifyReminder(context: Context, text: String, name: String?) =
+        notify(context, ID_REMIND, name?.let { "Hola, $it" } ?: "Ruta del anillo", text)
 
-    fun notifyCompanion(context: Context, v: Visit) = notify(
+    fun notifyCompanion(context: Context, v: Visit, name: String?) = notify(
         context, ID_COMPANION,
         "${v.character.emoji} ${v.character.name} se une a tu camino",
-        "Estará contigo 24 horas. ¿Dais un paseo juntos?",
+        "Estará contigo 24 horas${name?.let { ", $it" } ?: ""}. ¿Dais un paseo juntos?",
     )
 
     private fun notify(context: Context, id: Int, title: String, text: String) {
@@ -128,7 +129,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 // Primero los pasos: no vamos a recordar caminar a quien ya ha caminado con el móvil.
                 if (store.stepsOn()) Steps.sync(context, background = true)
                 store.reminderDue()?.let {
-                    Alarms.notifyReminder(context, it)
+                    Alarms.notifyReminder(context, it, store.playerName())
                     store.markReminded()
                 }
                 Alarms.scheduleReminder(context)
@@ -137,7 +138,7 @@ class AlarmReceiver : BroadcastReceiver() {
             Alarms.ACTION_COMPANION -> {
                 val v = store.companion()
                 if (v != null && !v.seen && store.remindersOn() && System.currentTimeMillis() - v.from < 3_600_000L) {
-                    Alarms.notifyCompanion(context, v)
+                    Alarms.notifyCompanion(context, v, store.playerName())
                 }
                 Alarms.scheduleCompanion(context)
             }
