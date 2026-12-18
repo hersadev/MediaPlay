@@ -644,8 +644,7 @@ class SceneRenderer {
 
     // ------------------------------------------------------------------ caminante
 
-    private fun walker(c: Canvas, x: Float, foot: Float) {
-        val s = h * 0.17f
+    private fun walker(c: Canvas, x: Float, foot: Float, s: Float = h * 0.17f) {
         val cloak = rgb(0x4E5A3A)
         reset()
         p.color = withAlpha(Color.BLACK, 0.25f)
@@ -693,6 +692,26 @@ class SceneRenderer {
     }
 
     // ------------------------------------------------------------------ personajes
+
+    /** Retrato para elegir personaje: la figura grande sobre un fondo sencillo de cielo y hierba. [look] null = el caminante. */
+    fun portrait(c: Canvas, width: Float, height: Float, look: Look?) {
+        w = width
+        h = height
+        lightLeft = true
+        reset()
+        p.shader = LinearGradient(0f, 0f, 0f, h, rgb(0x9CC3E6), rgb(0xE8EFD8), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = null
+        p.color = rgb(0x8DB062)
+        rect.set(-w * 0.2f, h * 0.8f, w * 1.2f, h * 1.25f)
+        c.drawOval(rect, p)
+        val foot = h * 0.9f
+        // Los altos (magos, montaraces, elfos) miden 1,32 veces el caminante, y el sombrero sobresale.
+        val size = h * 0.52f
+        val x = w * 0.5f
+        if (look == null) walker(c, x, foot, size) else figure(c, look, x, foot, size)
+        reset()
+    }
 
     /** Un personaje mirando a la derecha con los pies en [foot]. [s0] es la altura del caminante. */
     private fun figure(c: Canvas, look: Look, x: Float, foot: Float, s0: Float) {

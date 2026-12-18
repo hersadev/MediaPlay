@@ -31,6 +31,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -61,6 +62,14 @@ class MainActivity : Activity() {
         private val GOLD = rgb(0xE2AE3A)
         private val THEMES = arrayOf("Como el sistema", "Claro", "Oscuro")
         private val STRIDES = arrayOf("Corta", "Normal", "Larga")
+
+        /** Pestañas de abajo: icono y nombre. */
+        private val TABS = listOf("🥾" to "Camino", "🎁" to "Premios", "🗺️" to "Ruta", "🧙" to "Personajes", "⚙️" to "Ajustes")
+        const val TAB_CAMINO = 0
+        const val TAB_PREMIOS = 1
+        const val TAB_RUTA = 2
+        const val TAB_PERSONAJES = 3
+        const val TAB_AJUSTES = 4
     }
 
     // Colores: pergamino de día, cuero y madera de noche.
@@ -105,8 +114,17 @@ class MainActivity : Activity() {
     private lateinit var companionCard: LinearLayout
     private lateinit var companionTitle: TextView
     private lateinit var companionText: TextView
-    private lateinit var heroText: TextView
     private lateinit var nameText: TextView
+    private val heroCells = mutableListOf<Pair<String?, LinearLayout>>()
+    private lateinit var mateBox: LinearLayout
+    private lateinit var matePortrait: PortraitView
+    private lateinit var mateTitle: TextView
+    private lateinit var mateText: TextView
+    private lateinit var mayVisitText: TextView
+    private val pages = mutableListOf<ScrollView>()
+    private val tabIcons = mutableListOf<TextView>()
+    private val tabLabels = mutableListOf<TextView>()
+    private var tab = TAB_CAMINO
     private lateinit var companionDaysText: TextView
     private lateinit var stepsText: TextView
     private lateinit var stepsButtons: LinearLayout
@@ -147,24 +165,104 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(PAPER)
-            clipToPadding = false
-        }
-        val root = LinearLayout(this).apply {
+        // Arriba las páginas (una por pestaña) y abajo la barra de pestañas.
+        val frame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(28))
+            setBackgroundColor(PAPER)
         }
-        scroll.addView(root, ViewGroup.LayoutParams(MATCH, WRAP))
-        setContentView(scroll)
+        val pagesBox = FrameLayout(this)
+        frame.addView(pagesBox, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        val roots = TABS.indices.map { i ->
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(28))
+                tag = "page_$i"
+            }
+            val scroll = ScrollView(this).apply {
+                clipToPadding = false
+                visibility = View.GONE
+                addView(root, ViewGroup.LayoutParams(MATCH, WRAP))
+            }
+            pagesBox.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+            pages += scroll
+            root
+        }
+        val tabBar = hRow().apply {
+            setBackgroundColor(CARD)
+            elevation = dp(8).toFloat()
+        }
+        frame.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(MATCH, dp(1)))
+        frame.addView(tabBar, LinearLayout.LayoutParams(MATCH, WRAP))
+        setContentView(frame)
         setupWindow()
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
+        frame.setOnApplyWindowInsetsListener { _, insets ->
             val (top, bottom) = barInsets(insets)
-            v.setPadding(0, top, 0, bottom)
+            pagesBox.setPadding(0, top, 0, 0)
+            tabBar.setPadding(0, 0, 0, bottom)
             insets
         }
 
-        buildUi(root)
+        buildTabs(tabBar)
+        buildUi(roots)
+        selectTab(savedInstanceState?.getInt("tab", TAB_CAMINO) ?: TAB_CAMINO)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab", tab)
+    }
+
+    /** Atrás vuelve primero a la pestaña Camino; desde ahí, sale de la app. */
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (tab != TAB_CAMINO) selectTab(TAB_CAMINO) else super.onBackPressed()
+    }
+
+    private fun buildTabs(bar: LinearLayout) {
+        TABS.forEachIndexed { i, (icon, label) ->
+            val item = vBox().apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, dp(6))
+                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, null)
+                isClickable = true
+                contentDescription = label
+                setOnClickListener { selectTab(i) }
+            }
+            val ic = text(icon, 19f, INK).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(2), dp(14), dp(2))
+            }
+            val lb = text(label, 11f, MUTED).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            item.addView(ic, LinearLayout.LayoutParams(WRAP, WRAP))
+            item.addView(lb, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) })
+            tabIcons += ic
+            tabLabels += lb
+            bar.addView(item, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+    }
+
+    private fun selectTab(i: Int) {
+        tab = i.coerceIn(0, TABS.size - 1)
+        pages.forEachIndexed { j, page -> page.visibility = if (j == tab) View.VISIBLE else View.GONE }
+        tabIcons.forEachIndexed { j, ic ->
+            ic.background = if (j == tab) rounded(NOTICE) else null
+            ic.alpha = if (j == tab) 1f else 0.6f
+        }
+        tabLabels.forEachIndexed { j, lb ->
+            lb.setTextColor(if (j == tab) ACCENT else MUTED)
+            lb.typeface = if (j == tab) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
+    /** Pone un número o un punto en las pestañas que tienen algo pendiente (premios, versión nueva). */
+    private fun refreshTabs(s: Snapshot) {
+        val ready = s.available.size
+        tabLabels[TAB_PREMIOS].text = if (ready > 0) "Premios · $ready" else "Premios"
+        tabLabels[TAB_AJUSTES].text = if (pendingRelease != null) "Ajustes ●" else "Ajustes"
     }
 
     override fun onResume() {
@@ -212,8 +310,27 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ pantalla
 
-    private fun buildUi(root: LinearLayout) {
-        root.addView(text("Ruta del anillo", 24f, INK, bold = true, serif = true), lp(bottom = 10))
+    private fun buildUi(roots: List<LinearLayout>) {
+        buildCamino(roots[TAB_CAMINO])
+        buildPremios(roots[TAB_PREMIOS])
+        buildRuta(roots[TAB_RUTA])
+        buildPersonajes(roots[TAB_PERSONAJES])
+        buildAjustes(roots[TAB_AJUSTES])
+    }
+
+    private fun pageTitle(root: LinearLayout, title: String, hint: String? = null) {
+        root.addView(text(title, 24f, INK, bold = true, serif = true), lp(bottom = if (hint == null) 10 else 2))
+        hint?.let { root.addView(text(it, 13f, MUTED), lp(bottom = 12)) }
+    }
+
+    /** Un enlace a otra pestaña («Ver la ruta ›»). */
+    private fun link(label: String, toTab: Int) = text("$label  ›", 14f, ACCENT).apply {
+        setPadding(0, dp(6), 0, dp(6))
+        setOnClickListener { selectTab(toTab) }
+    }
+
+    private fun buildCamino(root: LinearLayout) {
+        pageTitle(root, "Ruta del anillo")
 
         updateCard = vBox().apply {
             background = rounded(NOTICE, GOLD)
@@ -253,6 +370,7 @@ class MainActivity : Activity() {
             background = rounded(NOTICE, GOLD)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             visibility = View.GONE
+            setOnClickListener { selectTab(TAB_PERSONAJES) }
         }
         companionTitle = text("", 15f, INK, bold = true)
         companionCard.addView(companionTitle)
@@ -266,7 +384,7 @@ class MainActivity : Activity() {
         root.addView(zoneBlurb, lp(bottom = 4))
         zoneInfo = text("", 14f, INK)
         root.addView(zoneInfo, lp(bottom = 2))
-        waypointText = text("", 14f, ACCENT)
+        waypointText = text("", 14f, ACCENT).apply { setOnClickListener { selectTab(TAB_RUTA) } }
         root.addView(waypointText, lp(bottom = 14))
 
         totalText = text("", 16f, INK, bold = true)
@@ -306,9 +424,13 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setOnClickListener { askCustom() }
             },
-            lp(bottom = 20),
+            lp(bottom = 12),
         )
+        root.addView(link("Ver la ruta y tu diario", TAB_RUTA))
+    }
 
+    private fun buildPremios(root: LinearLayout) {
+        pageTitle(root, "Premios", "Se desbloquean al avanzar por el camino. Cuando uno esté disponible, canjéalo y disfrútalo.")
         val rc = card(root)
         rewardsTitle = text("", 18f, INK, bold = true, serif = true)
         rc.addView(rewardsTitle)
@@ -330,35 +452,132 @@ class MainActivity : Activity() {
         rewardsBox = vBox()
         rc.addView(rewardsBox)
         rc.addView(button("Añadir premio", filled = false) { editReward(null) }, lp(top = 8))
+    }
 
-        val pc = card(root)
-        pc.addView(text("Personajes", 18f, INK, bold = true, serif = true))
+    private fun buildRuta(root: LinearLayout) {
+        pageTitle(root, "Ruta", "Las 21 zonas del viaje. En la zona en la que estás se ven también sus hitos.")
+        val zc = card(root)
+        zc.addView(text("El camino", 18f, INK, bold = true, serif = true), lp(bottom = 6))
+        routeBox = vBox()
+        zc.addView(routeBox)
+
+        val hc = card(root)
+        hc.addView(text("Tu diario", 18f, INK, bold = true, serif = true))
+        hc.addView(text("Tus últimas entradas. 👣 = sumadas desde tus pasos.", 12f, MUTED), lp(bottom = 6))
+        historyBox = vBox()
+        hc.addView(historyBox)
+    }
+
+    private fun buildPersonajes(root: LinearLayout) {
+        pageTitle(root, "Personajes")
+
+        val me = card(root)
+        me.addView(text("Tú", 18f, INK, bold = true, serif = true))
         nameText = text("", 15f, ACCENT).apply {
-            setPadding(0, dp(12), 0, dp(4))
+            setPadding(0, dp(10), 0, dp(4))
             setOnClickListener { askName() }
         }
-        pc.addView(nameText)
-        pc.addView(text("Los compañeros y los avisos te llamarán así.", 12f, MUTED))
-        heroText = text("", 15f, ACCENT).apply {
-            setPadding(0, dp(12), 0, dp(4))
-            setOnClickListener { chooseHero() }
+        me.addView(nameText)
+        me.addView(text("Los compañeros y los avisos te llamarán así.", 12f, MUTED), lp(bottom = 12))
+        me.addView(text("¿Quién eres?", 15f, INK, bold = true))
+        me.addView(text("Así te verás en el paisaje de la app y del widget. Tu personaje nunca te visitará como compañero.", 12f, MUTED), lp(bottom = 8))
+
+        // Cuadrícula de retratos: el caminante y todos los personajes, de tres en tres.
+        val options: List<Character?> = listOf<Character?>(null) + Companions.all
+        heroCells.clear()
+        for (chunk in options.chunked(3)) {
+            val row = hRow().apply { gravity = Gravity.TOP }
+            for (c in chunk) {
+                val cell = vBox().apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(4), dp(4), dp(4), dp(6))
+                    isClickable = true
+                    contentDescription = c?.name ?: "Caminante encapuchado"
+                    setOnClickListener { setHero(c) }
+                }
+                val pic = PortraitView(this).apply {
+                    look = c?.look
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                        }
+                    }
+                    clipToOutline = true
+                }
+                cell.addView(pic, LinearLayout.LayoutParams(MATCH, dp(104)))
+                cell.addView(
+                    text(c?.let { "${it.emoji} ${it.name}" } ?: "🧥 Caminante", 12f, INK, bold = true).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                    },
+                    lp(top = 4),
+                )
+                heroCells += (c?.id to cell)
+                row.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                })
+            }
+            repeat(3 - chunk.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                })
+            }
+            me.addView(row, lp(bottom = 4))
         }
-        pc.addView(heroText)
-        pc.addView(text("Así te verás en el paisaje de la app y del widget.", 12f, MUTED), lp(bottom = 8))
+
+        val mc = card(root)
+        mc.addView(text("Compañeros de viaje", 18f, INK, bold = true, serif = true))
+        mc.addView(
+            text(
+                "De vez en cuando alguien se une a tu camino durante 24 horas. Camina a tu lado en el paisaje y sus " +
+                    "frases salen en la app y en el widget (cambian cada 4 horas; de 23:00 a 9:00 descansa).",
+                12f, MUTED,
+            ),
+            lp(top = 4, bottom = 10),
+        )
+        mateBox = hRow().apply {
+            background = rounded(NOTICE, GOLD)
+            setPadding(dp(10), dp(10), dp(12), dp(10))
+        }
+        matePortrait = PortraitView(this).apply {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                }
+            }
+            clipToOutline = true
+        }
+        mateBox.addView(matePortrait, LinearLayout.LayoutParams(dp(76), dp(92)))
+        val mateCol = vBox()
+        mateTitle = text("", 15f, INK, bold = true)
+        mateCol.addView(mateTitle)
+        mateText = text("", 14f, INK)
+        mateCol.addView(mateText, lp(top = 2))
+        mateBox.addView(mateCol, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
+        mc.addView(mateBox, lp(bottom = 10))
         companionDaysText = text("", 15f, ACCENT).apply {
             setPadding(0, dp(8), 0, dp(4))
             setOnClickListener { chooseCompanionDays() }
         }
-        pc.addView(companionDaysText)
-        pc.addView(
-            text("De vez en cuando alguien se une a tu camino durante 24 horas. Sale en el paisaje y sus frases aparecen en el widget.", 12f, MUTED),
-        )
+        mc.addView(companionDaysText)
+        mayVisitText = text("", 12f, MUTED)
+        mc.addView(mayVisitText, lp(top = 4))
+    }
+
+    private fun buildAjustes(root: LinearLayout) {
+        pageTitle(root, "Ajustes")
+
+        val uc = card(root)
+        uc.addView(text("Actualizaciones", 18f, INK, bold = true, serif = true))
+        uc.addView(text("Versión instalada: ${Updater.installedVersionName(this)}", 14f, MUTED), lp(top = 4, bottom = 8))
+        uc.addView(button("Buscar actualizaciones", filled = false) { checkUpdates(manual = true) })
 
         val wc = card(root)
-        wc.addView(text("Pasos y avisos", 18f, INK, bold = true, serif = true))
-        wc.addView(text("Contar mis pasos", 15f, INK, bold = true), lp(top = 10))
+        wc.addView(text("Pasos", 18f, INK, bold = true, serif = true))
         stepsText = text("", 13f, MUTED)
-        wc.addView(stepsText, lp(top = 2, bottom = 8))
+        wc.addView(stepsText, lp(top = 4, bottom = 8))
         stepsButtons = hRow()
         wc.addView(stepsButtons)
         strideText = text("", 15f, ACCENT).apply {
@@ -366,6 +585,9 @@ class MainActivity : Activity() {
             setOnClickListener { chooseStride() }
         }
         wc.addView(strideText)
+
+        val ac = card(root)
+        ac.addView(text("Avisos", 18f, INK, bold = true, serif = true))
         remindSwitch = Switch(this).apply {
             text = "Avisos amables"
             textSize = 15f
@@ -373,8 +595,8 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setOnCheckedChangeListener { _, checked -> if (checked != store.remindersOn()) setReminders(checked) }
         }
-        wc.addView(remindSwitch, lp(top = 12))
-        wc.addView(
+        ac.addView(remindSwitch, lp(top = 8))
+        ac.addView(
             text(
                 "Si llevas 2 días sin caminar, te escribe un mensaje del camino (y otra vez a los 4 y a los 7 días; " +
                     "después, una vez por semana). También te avisa cuando llega un compañero.",
@@ -385,44 +607,36 @@ class MainActivity : Activity() {
             setPadding(0, dp(10), 0, dp(4))
             setOnClickListener { chooseRemindTime() }
         }
-        wc.addView(remindTimeText)
-
-        val zc = card(root)
-        zc.addView(text("La ruta", 18f, INK, bold = true, serif = true), lp(bottom = 6))
-        routeBox = vBox()
-        zc.addView(routeBox)
-
-        val hc = card(root)
-        hc.addView(text("Últimas entradas", 18f, INK, bold = true, serif = true), lp(bottom = 6))
-        historyBox = vBox()
-        hc.addView(historyBox)
+        ac.addView(remindTimeText)
 
         val sc = card(root)
-        sc.addView(text("Ajustes y copia de seguridad", 18f, INK, bold = true, serif = true))
+        sc.addView(text("Aspecto", 18f, INK, bold = true, serif = true))
         cityText = text("", 15f, ACCENT).apply {
             setPadding(0, dp(12), 0, dp(12))
             setOnClickListener { chooseCity() }
         }
         sc.addView(cityText)
         themeText = text("", 15f, ACCENT).apply {
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(4))
             setOnClickListener { chooseTheme() }
         }
         sc.addView(themeText)
-        sc.addView(text("Copia automática", 15f, INK, bold = true), lp(top = 4))
-        autoText = text("", 13f, MUTED)
-        sc.addView(autoText, lp(top = 2, bottom = 8))
-        autoButtons = hRow()
-        sc.addView(autoButtons, lp(bottom = 14))
-        sc.addView(text("Copia a mano", 15f, INK, bold = true))
-        sc.addView(button("Guardar copia de seguridad", filled = false) { exportBackup() }, lp(top = 8))
-        sc.addView(button("Restaurar una copia", filled = false) { importBackup() }, lp(top = 8))
-        sc.addView(button("Reiniciar el viaje", filled = false, danger = true) { confirmReset() }, lp(top = 8))
 
-        val uc = card(root)
-        uc.addView(text("Actualizaciones", 18f, INK, bold = true, serif = true))
-        uc.addView(text("Versión instalada: ${Updater.installedVersionName(this)}", 14f, MUTED), lp(top = 4, bottom = 8))
-        uc.addView(button("Buscar actualizaciones", filled = false) { checkUpdates(manual = true) })
+        val bc = card(root)
+        bc.addView(text("Copia de seguridad", 18f, INK, bold = true, serif = true))
+        bc.addView(text("Copia automática", 15f, INK, bold = true), lp(top = 10))
+        autoText = text("", 13f, MUTED)
+        bc.addView(autoText, lp(top = 2, bottom = 8))
+        autoButtons = hRow()
+        bc.addView(autoButtons, lp(bottom = 14))
+        bc.addView(text("Copia a mano", 15f, INK, bold = true))
+        bc.addView(button("Guardar copia de seguridad", filled = false) { exportBackup() }, lp(top = 8))
+        bc.addView(button("Restaurar una copia", filled = false) { importBackup() }, lp(top = 8))
+
+        val dc = card(root)
+        dc.addView(text("Empezar de nuevo", 18f, INK, bold = true, serif = true))
+        dc.addView(text("Vuelve a la Comarca con el contador a 0. Tus premios se conservan.", 12f, MUTED), lp(top = 4, bottom = 8))
+        dc.addView(button("Reiniciar el viaje", filled = false, danger = true) { confirmReset() })
 
         root.addView(
             text(
@@ -460,9 +674,20 @@ class MainActivity : Activity() {
         themeText.text = "Tema: ${THEMES[store.theme()].lowercase()}  ›"
         refreshAutoBackup()
         refreshCompanion(s)
-        heroText.text = "Tu personaje: ${s.hero?.let { "${it.emoji} ${it.name}" } ?: "el caminante encapuchado"}  ›"
         nameText.text = "Tu nombre: ${s.playerName ?: "sin poner"}  ›"
+        for ((id, cell) in heroCells) {
+            val mine = id == s.hero?.id
+            cell.background = if (mine) rounded(NOTICE, GOLD) else rounded(CARD, LINE)
+            cell.alpha = 1f
+        }
         val cd = store.companionDays()
+        val may = Companions.companionsFor(s.total, s.hero)
+        mayVisitText.text = if (cd == 0) {
+            "Los compañeros están desactivados."
+        } else {
+            "En este tramo del viaje pueden visitarte: ${may.joinToString(", ") { it.name }}."
+        }
+        refreshTabs(s)
         companionDaysText.text = "Compañeros: ${if (cd == 0) "nunca" else "cada $cd días, más o menos"}  ›"
         refreshSteps()
         remindSwitch.isChecked = store.remindersOn()
@@ -473,6 +698,7 @@ class MainActivity : Activity() {
 
     private fun refreshCompanion(s: Snapshot = store.snapshot()) {
         val v = s.companion
+        refreshMate(s)
         if (v == null) {
             companionCard.visibility = View.GONE
             return
@@ -483,6 +709,27 @@ class MainActivity : Activity() {
         companionTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
         val says = if (v.asleep(now)) "💤 Descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00." else "«${v.line(now, s.playerName)}»"
         companionText.text = "$says\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
+    }
+
+    /** El compañero de hoy en la pestaña Personajes. */
+    private fun refreshMate(s: Snapshot) {
+        val v = s.companion
+        val now = System.currentTimeMillis()
+        if (v == null) {
+            matePortrait.visibility = View.GONE
+            mateTitle.text = "Hoy caminas sin compañía"
+            mateText.text = when {
+                store.companionDays() == 0 -> "Los compañeros están desactivados."
+                else -> "Alguien se unirá a tu camino dentro de poco. Sigue andando."
+            }
+            return
+        }
+        matePortrait.visibility = View.VISIBLE
+        matePortrait.look = v.character.look
+        val h = v.hoursLeft(now)
+        mateTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
+        val says = if (v.asleep(now)) "💤 Ahora descansa junto al fuego." else "«${v.line(now, s.playerName)}»"
+        mateText.text = "$says\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
     }
 
     private fun refreshSteps() {
@@ -951,21 +1198,14 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun chooseHero() {
-        val list = Companions.all
-        val names = (listOf("🧥 El caminante encapuchado") + list.map { "${it.emoji} ${it.name}" }).toTypedArray()
-        val current = store.hero()?.let { h -> list.indexOfFirst { it.id == h.id } + 1 } ?: 0
-        AlertDialog.Builder(this)
-            .setTitle("¿Quién quieres ser?")
-            .setSingleChoiceItems(names, current) { d, which ->
-                d.dismiss()
-                store.setHero(if (which == 0) null else list[which - 1].id)
-                changed()
-                Alarms.scheduleCompanion(this)
-                toast(if (which == 0) "Vuelves a ser el caminante encapuchado" else "Ahora caminas como ${list[which - 1].name}")
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+    private fun setHero(c: Character?) {
+        if (c?.id == store.hero()?.id) return
+        val mate = store.snapshot().companion?.character
+        store.setHero(c?.id)
+        changed()
+        Alarms.scheduleCompanion(this)
+        val bye = if (c != null && mate != null && mate.person == c.person) " ${mate.name} ya no te acompaña: ahora eres tú." else ""
+        toast((if (c == null) "Vuelves a ser el caminante encapuchado." else "Ahora caminas como ${c.name}.") + bye)
     }
 
     private fun chooseCompanionDays() {
@@ -1203,6 +1443,7 @@ class MainActivity : Activity() {
                         pendingRelease = r
                         updateText.text = "Hay una versión nueva: ${r.name}"
                         updateCard.visibility = View.VISIBLE
+                        refreshTabs(store.snapshot())
                         if (manual) startUpdate(r)
                     }
                     else -> {

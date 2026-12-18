@@ -42,6 +42,8 @@ class Character(
     val intro: String,
     /** Frases que dice mientras camina contigo (al menos una por cada tramo de 4 horas de la visita). */
     val lines: List<String>,
+    /** Quién es en realidad: dos personajes con la misma [person] son la misma persona (p. ej. los dos Gandalf). */
+    val person: String = id,
 )
 
 object Companions {
@@ -58,6 +60,21 @@ object Companions {
     private const val END = Route.TOTAL_KM + 1
 
     val all: List<Character> = listOf(
+        Character(
+            "frodo", "Frodo", "💍", 0.0, END,
+            Look(Figure.HOBBIT, rgb(0x5E6E4A), hair = rgb(0x3A2618), prop = Prop.SWORD, trim = rgb(0x8A7A5A)),
+            "Un hobbit de ojos claros y capa gris se pone a tu lado. Él también sabe lo que es un viaje largo.",
+            listOf(
+                "Si tú sigues, yo sigo. Así de sencillo.",
+                "No tengo prisa por llegar. Tengo ganas de seguir.",
+                "Cada paso pesa menos cuando se da acompañado.",
+                "Echo de menos mi casa, pero mira qué paisaje.",
+                "Hoy toca un tramo corto. Mañana, otro.",
+                "Lo difícil no es el camino, es empezar. Y ya hemos empezado.",
+                "Llevo algo pesado en el bolsillo, pero contigo pesa menos.",
+                "Cuando volvamos a casa, nos sentaremos al sol.",
+            ),
+        ),
         Character(
             "sam", "Sam", "🍲", 0.0, END,
             Look(Figure.HOBBIT, rgb(0x8A6A3A), hair = rgb(0x8A5A2B), prop = Prop.PANS, trim = rgb(0x5E7A3A)),
@@ -138,6 +155,7 @@ object Companions {
                 "Hoy es un buen día para dar un paso más que ayer.",
                 "Lo que empezaste sigue esperándote. Y vas bien.",
             ),
+            person = "gandalf",
         ),
         Character(
             "trancos", "Trancos", "🗡️", 200.0, END,
@@ -316,6 +334,13 @@ object Companions {
 
     /** Los que pueden aparecer en este punto del viaje. */
     fun candidates(km: Double): List<Character> = all.filter { km >= it.fromKm && km < it.toKm }
+
+    /**
+     * Los que pueden acompañarte en este punto del viaje si eres [hero]: nunca tu propio personaje
+     * (ni otra versión de la misma persona).
+     */
+    fun companionsFor(km: Double, hero: Character?): List<Character> =
+        candidates(km).filter { hero == null || it.person != hero.person }
 }
 
 /** El compañero que está contigo ahora. [until] es cuándo se marcha. */

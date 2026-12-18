@@ -6,12 +6,20 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 
 ## Qué hace
 
+La app tiene cinco pestañas abajo:
+
+- **Camino**: el paisaje, la zona, el compañero de hoy y los botones de km. Es lo que se usa cada día.
+- **Premios**: la lista de premios. La pestaña dice cuántos hay para canjear.
+- **Ruta**: las 21 zonas, los hitos de la zona actual y el diario de entradas.
+- **Personajes**: tu nombre, quién eres y los compañeros de viaje.
+- **Ajustes**: actualizaciones, pasos, avisos, aspecto, copias de seguridad y reiniciar el viaje. Si hay una versión nueva, la pestaña lo marca.
+
 - **Kilómetros**: los mismos botones que el widget, +0,5, +1 y +5, y uno para deshacer. Puedes deshacer varias entradas seguidas. Si mantienes pulsado un botón de km, puedes escribir otra cantidad o apuntarla en un día pasado (hasta un año atrás).
 - **21 zonas**, cada una con su paisaje dibujado y un caminante que avanza por él. Las distancias son aproximadas.
 - **53 hitos** dentro de las zonas: nunca pasan más de 50 km sin que ocurra algo. Al pasar por uno se abre una pantalla con su nombre y su historia, y la app dice cuántos km faltan para el siguiente.
-- **Tu personaje**: puedes ser el caminante encapuchado o elegir uno de los 15 personajes. Se dibuja en la app y en el widget.
+- **Tu personaje**: puedes ser el caminante encapuchado o elegir uno de los 16 personajes en una cuadrícula con sus retratos. Se dibuja en la app y en el widget.
 - **Tu nombre** (opcional): los compañeros te llaman por él en una de cada dos frases, y también lo usan los avisos y las felicitaciones.
-- **Compañeros de viaje**: cada 5 días más o menos (también 3, 7, 10 o nunca), alguien se une a tu camino durante 24 horas. Se elige al azar entre los que encajan en ese tramo del viaje, y nunca es tu propio personaje. Camina a tu lado en el paisaje y sus frases salen en la app y en el widget. Cambia de frase cada 4 horas de día. De 23:00 a 9:00 descansa: no habla y esas horas no cuentan, así que no se gasta ninguna frase de noche. En cada visita dice unas 4 cosas distintas.
+- **Compañeros de viaje**: cada 5 días más o menos (también 3, 7, 10 o nunca), alguien se une a tu camino durante 24 horas. Se elige al azar entre los que encajan en ese tramo del viaje, y nunca es tu propio personaje (ni otra versión de la misma persona: si eres Gandalf, tampoco te visita Gandalf el Blanco). Camina a tu lado en el paisaje y sus frases salen en la app y en el widget. Cambia de frase cada 4 horas de día. De 23:00 a 9:00 descansa: no habla y esas horas no cuentan, así que no se gasta ninguna frase de noche. En cada visita dice unas 4 cosas distintas.
 - **Pasos de Health Connect** (opcional): si otra app cuenta tus pasos (Google Fit, Samsung Health, Fitbit…), Ruta del anillo los lee y los suma como km, desde el día en que lo activas. Puedes elegir la zancada: corta, normal o larga (1.500, 1.300 o 1.150 pasos por km). Los km de pasos llevan 👣 en el historial y se pueden deshacer.
 - **Avisos amables** (opcional): si llevas 2 días sin caminar, una notificación con un mensaje del camino a la hora que elijas (18:00 por defecto). Se repite a los 4 y a los 7 días y luego cada semana. Si hay compañero, el aviso te lo da él. También avisa cuando llega un compañero.
 - **Bienvenida al volver**: si vuelves a caminar tras 3 días o más, la app te recibe con una bienvenida, sin reproches.

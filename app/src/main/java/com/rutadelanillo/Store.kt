@@ -498,8 +498,10 @@ class Store(context: Context) {
 
     fun setHero(id: String?) {
         val e = p.edit().apply { if (id == null) remove("hero") else putString("hero", id) }
-        // Si el compañero de hoy era ese mismo personaje, se despide.
-        if (id != null && p.getString("compId", null) == id) e.remove("compUntil")
+        // Si el compañero de hoy es tu nuevo personaje (o la misma persona), se despide.
+        val hero = Companions.byId(id)
+        val mate = Companions.byId(p.getString("compId", null))
+        if (hero != null && mate != null && hero.person == mate.person) e.remove("compUntil")
         e.commit()
     }
 
@@ -534,9 +536,9 @@ class Store(context: Context) {
         }
         if (now < next) return@synchronized null
         val last = p.getString("compId", null)
-        val hero = p.getString("hero", null)
-        val pool = Companions.candidates(total()).filter { it.id != hero }
-            .ifEmpty { Companions.all.filter { it.id != hero } }
+        val hero = hero()
+        val pool = Companions.companionsFor(total(), hero)
+            .ifEmpty { Companions.all.filter { hero == null || it.person != hero.person } }
         val c = pool.filter { it.id != last }.ifEmpty { pool }.random(rnd)
         val leave = now + Companions.STAY_MS
         p.edit()

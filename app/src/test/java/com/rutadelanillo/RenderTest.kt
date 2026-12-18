@@ -153,8 +153,8 @@ class RenderTest {
         for ((mode, paper) in listOf(2 to 0x17140F, 1 to 0xF4EEDF)) {
             ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().putInt("theme", mode).commit()
             val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-            val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
-            org.junit.Assert.assertEquals(rgb(paper), (scroll.background as android.graphics.drawable.ColorDrawable).color)
+            val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            org.junit.Assert.assertEquals(rgb(paper), (root.background as android.graphics.drawable.ColorDrawable).color)
         }
     }
 
@@ -188,23 +188,30 @@ class RenderTest {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
         }
 
-        val scroll = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
-        val content = scroll.getChildAt(0)
+        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+        val paper = (root.background as android.graphics.drawable.ColorDrawable).color
         val wPx = activity.resources.displayMetrics.widthPixels
-        content.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        content.layout(0, 0, wPx, content.measuredHeight)
-        val bmp = Bitmap.createBitmap(wPx, content.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor((scroll.background as android.graphics.drawable.ColorDrawable).color)
-        content.draw(c)
-        save(bmp, "$name.png")
-        save(Bitmap.createBitmap(bmp, 0, 0, bmp.width, minOf(bmp.height, bmp.width * 3 / 2)), "${name}_arriba.png")
-        // La parte de ajustes, al final de la pantalla.
-        val tail = minOf(bmp.height, bmp.width * 3 / 2)
-        save(Bitmap.createBitmap(bmp, 0, bmp.height - tail, bmp.width, tail), "${name}_ajustes.png")
-        // La parte central: personajes, pasos y avisos.
-        val mid = (bmp.height - tail) / 2
-        save(Bitmap.createBitmap(bmp, 0, mid.coerceAtLeast(0), bmp.width, minOf(tail, bmp.height - mid)), "${name}_medio.png")
+        val hPx = activity.resources.displayMetrics.heightPixels
+
+        // La pantalla tal cual se ve al abrir: pestaña Camino y la barra de abajo.
+        root.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, wPx, hPx)
+        Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888).also { b ->
+            Canvas(b).also { root.draw(it) }
+            save(b, "$name.png")
+        }
+
+        // Cada pestaña entera, de arriba abajo.
+        for (i in 0 until 5) {
+            val page = root.findViewWithTag<View>("page_$i")
+            page.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            page.layout(0, 0, wPx, page.measuredHeight)
+            val bmp = Bitmap.createBitmap(wPx, page.measuredHeight, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(paper)
+            page.draw(c)
+            save(bmp, "${name}_pestana$i.png")
+        }
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

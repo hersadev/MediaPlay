@@ -534,6 +534,33 @@ class StoreTest {
     }
 
     @Test
+    fun frodoPuedeAcompanarteYTambienSerTuPersonaje() {
+        val frodo = Companions.byId("frodo")!!
+        assertTrue(frodo in Companions.companionsFor(0.0, null))
+        assertTrue(frodo in Companions.companionsFor(Route.TOTAL_KM, Companions.byId("sam")))
+        assertFalse(frodo in Companions.companionsFor(100.0, frodo))
+    }
+
+    @Test
+    fun siEresGandalfNoTeVisitaElOtroGandalf() {
+        val gris = Companions.byId("gandalf")!!
+        val blanco = Companions.byId("gandalf_blanco")!!
+        assertEquals(gris.person, blanco.person)
+        assertFalse(blanco in Companions.companionsFor(1500.0, gris))
+        assertFalse(gris in Companions.companionsFor(500.0, blanco))
+        assertTrue(blanco in Companions.companionsFor(1500.0, null))
+
+        // Y si el que te acompaña es el otro Gandalf, se despide al elegir.
+        val t0 = System.currentTimeMillis()
+        store.companion(t0)
+        val t = store.nextCompanionChange(t0)!!
+        store.companion(t)
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().putString("compId", "gandalf_blanco").commit()
+        store.setHero("gandalf")
+        assertNull(store.companion(t + 60_000L))
+    }
+
+    @Test
     fun sinCompanerosNoLlegaNadie() {
         store.setCompanionDays(0)
         assertNull(store.companion(System.currentTimeMillis() + 30L * 86_400_000L))
