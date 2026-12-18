@@ -22,9 +22,9 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -38,7 +38,6 @@ import java.time.LocalDate
 class MainActivity : Activity() {
 
     companion object {
-        const val ACTION_ADD_CUSTOM = "com.rutadelanillo.ADD_CUSTOM"
         private const val REQ_EXPORT = 1
         private const val REQ_IMPORT = 2
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -64,7 +63,7 @@ class MainActivity : Activity() {
     private lateinit var totalText: TextView
     private lateinit var bar: ProgressBar
     private lateinit var etaText: TextView
-    private lateinit var undoBtn: TextView
+    private lateinit var undoBtn: ImageView
     private lateinit var rewardsTitle: TextView
     private lateinit var rewardsBox: LinearLayout
     private lateinit var randomSwitch: Switch
@@ -107,13 +106,6 @@ class MainActivity : Activity() {
         }
 
         buildUi(root)
-        handleIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
     }
 
     override fun onResume() {
@@ -126,13 +118,6 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(tick)
-    }
-
-    private fun handleIntent(i: Intent?) {
-        if (i?.action == ACTION_ADD_CUSTOM) {
-            i.action = Intent.ACTION_MAIN
-            window.decorView.post { askCustom() }
-        }
     }
 
     // ------------------------------------------------------------------ ventana
@@ -221,11 +206,18 @@ class MainActivity : Activity() {
         root.addView(etaText, lp(bottom = 16))
 
         val row = hRow()
-        for (km in listOf(1.0, 2.0, 5.0)) row.addView(button("+${Fmt.km(km)}", filled = true) { addKm(km) }, weightLp())
-        row.addView(button("+ otra", filled = true) { askCustom() }, weightLp())
-        root.addView(row, lp(bottom = 8))
-        undoBtn = button("Deshacer", filled = false) { undo() }
-        root.addView(undoBtn, lp(bottom = 20))
+        // Los mismos botones que el widget: +0,5, +1, +5 y deshacer.
+        for (km in listOf(0.5, 1.0, 5.0)) row.addView(button("+${Fmt.km(km)}", filled = true) { addKm(km) }, weightLp())
+        undoBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_undo)
+            imageTintList = ColorStateList.valueOf(ACCENT)
+            scaleType = ImageView.ScaleType.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(CARD, LINE), null)
+            minimumHeight = dp(48)
+            setOnClickListener { undo() }
+        }
+        row.addView(undoBtn, weightLp())
+        root.addView(row, lp(bottom = 20))
 
         val rc = card(root)
         rewardsTitle = text("", 18f, INK, bold = true, serif = true)
@@ -299,7 +291,7 @@ class MainActivity : Activity() {
         val last = store.lastEntry()
         undoBtn.isEnabled = last != null
         undoBtn.alpha = if (last != null) 1f else 0.45f
-        undoBtn.text = if (last != null) "Deshacer la última entrada (+${Fmt.km(last.km)} km)" else "No hay nada que deshacer"
+        undoBtn.contentDescription = if (last != null) "Deshacer la última entrada (+${Fmt.km(last.km)} km)" else "No hay nada que deshacer"
 
         buildRewards(s)
         buildRoute(s)
@@ -411,22 +403,6 @@ class MainActivity : Activity() {
         val e = store.undo() ?: return
         changed()
         toast("Deshecho: +${Fmt.km(e.km)} km")
-    }
-
-    private fun askCustom() {
-        val input = numberInput("Km, por ejemplo 3,5")
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Añadir kilómetros")
-            .setView(padded(input))
-            .setPositiveButton("Añadir") { _, _ ->
-                val v = Fmt.parseKm(input.text)
-                if (v == null || v <= 0 || v > 200) toast("Escribe un número entre 0 y 200") else addKm(v)
-            }
-            .setNegativeButton("Cancelar", null)
-            .create()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dialog.show()
-        input.requestFocus()
     }
 
     private fun confirmRedeem(rw: Reward) {
@@ -742,12 +718,6 @@ class MainActivity : Activity() {
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
-    }
-
-    private fun numberInput(hint: String) = EditText(this).apply {
-        this.hint = hint
-        keyListener = DigitsKeyListener.getInstance("0123456789.,")
-        setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
     }
 
     private fun padded(v: View) = vBox().apply {

@@ -104,6 +104,7 @@ class RenderTest {
         c.drawColor(rgb(0xF4EEDF))
         content.draw(c)
         save(bmp, "app.png")
+        save(Bitmap.createBitmap(bmp, 0, 0, bmp.width, minOf(bmp.height, bmp.width * 3 / 2)), "app_arriba.png")
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

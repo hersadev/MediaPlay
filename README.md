@@ -6,7 +6,7 @@ Funciona sin conexión y sin cuentas: todos los datos se guardan en el teléfono
 
 ## Qué hace
 
-- **Kilómetros**: botones de +1, +2 y +5, y otro para escribir cualquier cantidad. Puedes deshacer las últimas entradas.
+- **Kilómetros**: los mismos botones que el widget, +0,5, +1 y +5, y uno para deshacer. Puedes deshacer varias entradas seguidas.
 - **21 zonas**, cada una con su paisaje dibujado y un caminante encapuchado que avanza por él. Las distancias son aproximadas.
 - **Llegada estimada** a la siguiente zona, según tu ritmo de los últimos 14 días.
 - **Aviso de zona nueva** el día que entras en ella.
