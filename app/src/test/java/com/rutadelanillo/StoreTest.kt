@@ -97,6 +97,36 @@ class StoreTest {
     }
 
     @Test
+    fun widgetSoloAvisaDeInactividadA14Dias() {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        assertEquals("", store.snapshot(now).etaShort()) // sin datos: no dice nada
+
+        store.add(3.0, now - 13 * day)
+        val s13 = store.snapshot(now)
+        assertFalse(s13.inactive)
+        assertTrue(s13.etaShort().contains("hasta El Bosque Viejo"))
+
+        val s14 = store.snapshot(now + day)
+        assertTrue(s14.inactive)
+        assertEquals("Llevas 14 días sin caminar", s14.etaShort())
+    }
+
+    @Test
+    fun ritmoMuyBajoSigueDandoLlegada() {
+        store.add(0.5)
+        assertTrue(store.snapshot().etaDays != null)
+    }
+
+    @Test
+    fun widgetNoDiceAQueKmEstaElPremio() {
+        store.add(10.0)
+        val line = store.snapshot().rewardLine()
+        assertEquals("Próximo premio: Capricho en Amazon (hasta 20 €)", line)
+        assertFalse(line.contains("km"))
+    }
+
+    @Test
     fun reiniciarPoneACeroYConservaLosPremios() {
         store.add(40.0)
         val custom = store.rewards().apply { add(Reward(999L, "Mi premio", 10.0)) }

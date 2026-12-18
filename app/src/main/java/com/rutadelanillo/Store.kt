@@ -26,11 +26,19 @@ class Snapshot(
     val rate: Double?,
     val newZoneToday: Boolean,
     val rewards: List<Reward>,
+    /** Días desde la última entrada (0 = hoy). null si no hay entradas. */
+    val daysSinceLast: Long? = null,
 ) {
+    companion object {
+        /** A partir de cuántos días sin apuntar nada avisa el widget. */
+        const val INACTIVE_DAYS = 14
+    }
+
     val finished: Boolean get() = total >= Route.TOTAL_KM
     val percent: Double get() = (total / Route.TOTAL_KM * 100).coerceAtMost(100.0)
     val progressPermille: Int get() = (total / Route.TOTAL_KM * 1000).toInt().coerceIn(0, 1000)
-    val etaDays: Double? get() = if (rate != null && rate >= 0.05 && !finished) kmToNext / rate else null
+    val etaDays: Double? get() = if (rate != null && rate > 0 && !finished) kmToNext / rate else null
+    val inactive: Boolean get() = (daysSinceLast ?: 0) >= INACTIVE_DAYS
     val available: List<Reward> get() = rewards.filter { !it.redeemed && total >= it.km }
     val nextReward: Reward? get() = rewards.filter { !it.redeemed && it.km > total }.minByOrNull { it.km }
     private val target: String get() = next?.name ?: "la cima"
@@ -50,13 +58,14 @@ class Snapshot(
         }
     }
 
+    /** Línea del widget. Vacía si no hay nada útil que decir (el widget la oculta). */
     fun etaShort(): String {
         val eta = etaDays
         return when {
             finished -> "Viaje completado"
-            rate == null -> "Sin datos de ritmo todavía"
-            eta == null -> "Sin ritmo en los últimos 14 días"
-            else -> "${if (eta < 1) "" else "≈ "}${Fmt.days(eta).replaceFirstChar { it.uppercase() }} hasta $target · ${Fmt.km(rate)} km/día"
+            inactive -> "Llevas $daysSinceLast días sin caminar"
+            eta == null -> ""
+            else -> "${if (eta < 1) "" else "≈ "}${Fmt.days(eta).replaceFirstChar { it.uppercase() }} hasta $target · ${Fmt.km(rate ?: 0.0)} km/día"
         }
     }
 
@@ -65,7 +74,7 @@ class Snapshot(
         val nx = nextReward
         return when {
             av != null -> "🎁 Premio disponible: ${av.name}"
-            nx != null -> "Próximo premio en ${Fmt.km(nx.km - total)} km: ${nx.name}"
+            nx != null -> "Próximo premio: ${nx.name}"
             else -> "Todos los premios conseguidos"
         }
     }
@@ -180,6 +189,7 @@ class Store(context: Context) {
             kmToNext = (end - total).coerceAtLeast(0.0),
             rate = rate(list, today),
             newZoneToday = newZoneToday,
+            daysSinceLast = list.lastOrNull()?.let { today - epochDay(it.t) },
             rewards = rewards(),
         )
     }

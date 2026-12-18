@@ -71,7 +71,9 @@ class RutaWidget : AppWidgetProvider() {
 
             if (large) {
                 rv.setTextViewText(R.id.info, s.zoneLine())
-                rv.setTextViewText(R.id.eta, s.etaShort())
+                val eta = s.etaShort()
+                rv.setTextViewText(R.id.eta, eta)
+                rv.setViewVisibility(R.id.eta, if (eta.isEmpty()) View.GONE else View.VISIBLE)
                 rv.setTextViewText(R.id.reward, s.rewardLine())
             }
 
