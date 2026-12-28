@@ -225,6 +225,20 @@ class RenderTest {
             page.draw(c)
             save(bmp, "${name}_pestana$i.png")
         }
+
+        // El editor del personaje propio.
+        MainActivity::class.java.getDeclaredMethod("editCustomLook").apply { isAccessible = true }.invoke(activity)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        ShadowDialog.getLatestDialog()?.let { dialog ->
+            val decor = dialog.window!!.decorView
+            val w = (wPx * 0.9f).toInt()
+            decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            decor.layout(0, 0, w, decor.measuredHeight)
+            val b = Bitmap.createBitmap(w, decor.measuredHeight, Bitmap.Config.ARGB_8888)
+            Canvas(b).apply { drawColor(Color.rgb(60, 60, 60)) }.also { decor.draw(it) }
+            save(b, "${name}_personaje_propio.png")
+            dialog.dismiss()
+        }
     }
 
     private fun save(b: Bitmap, name: String) = File(out, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }

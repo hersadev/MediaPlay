@@ -519,7 +519,15 @@ class Store(context: Context) {
     }
 
     /** El personaje que has elegido ser; null = el caminante encapuchado. */
-    fun hero(): Character? = Companions.byId(p.getString("hero", null))
+    fun hero(): Character? = when (val id = p.getString("hero", null)) {
+        Companions.CUSTOM_ID -> customLook()?.let { Companions.custom(it, playerName()) }
+        else -> Companions.byId(id)
+    }
+
+    /** El aspecto de tu personaje propio; null si aún no lo has creado. */
+    fun customLook(): Look? = p.getString("customLook", null)?.let { runCatching { parseLook(JSONObject(it)) }.getOrNull() }
+
+    fun setCustomLook(look: Look) { p.edit().putString("customLook", lookJson(look).toString()).commit() }
 
     fun setHero(id: String?) {
         val e = p.edit().apply { if (id == null) remove("hero") else putString("hero", id) }
@@ -730,6 +738,7 @@ class Store(context: Context) {
         put("rewardsRandom", rewardsRandom())
         put("stride", stride())
         hero()?.let { put("hero", it.id) }
+        customLook()?.let { put("customLook", lookJson(it)) }
         playerName()?.let { put("name", it) }
         put("stepsCounted", JSONObject(p.getString("stepsCounted", null) ?: "{}"))
     }.toString(2)
@@ -754,6 +763,7 @@ class Store(context: Context) {
             .putBoolean("rewardsRandom", o.optBoolean("rewardsRandom", false))
             .putInt("stride", o.optInt("stride", 1))
         if (o.has("hero")) e.putString("hero", o.getString("hero")) else e.remove("hero")
+        o.optJSONObject("customLook")?.let { e.putString("customLook", it.toString()) } ?: e.remove("customLook")
         if (o.has("name")) e.putString("name", o.getString("name")) else e.remove("name")
         // Los pasos ya sumados viajan con la copia, para no volver a sumarlos en otro teléfono.
         o.optJSONObject("stepsCounted")?.let { e.putString("stepsCounted", it.toString()) }

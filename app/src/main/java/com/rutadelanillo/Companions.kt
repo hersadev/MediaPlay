@@ -445,6 +445,16 @@ object Companions {
 
     fun byId(id: String?): Character? = all.firstOrNull { it.id == id }
 
+    /** Id del personaje que se crea cada persona en la app. */
+    const val CUSTOM_ID = "propio"
+
+    /** Tu personaje propio, con el aspecto que has elegido y tu nombre (si lo has puesto). */
+    fun custom(look: Look, name: String?): Character =
+        Character(CUSTOM_ID, name ?: "Tu personaje", "⭐", 0.0, END, look, intro = "", lines = emptyList())
+
+    /** Aspecto con el que se empieza a crear un personaje propio. */
+    val DEFAULT_LOOK = Look(Figure.HOBBIT, rgb(0x5E6E4A), hair = rgb(0x8A5A2B), head = Headwear.HOOD, trim = rgb(0x8A7A5A))
+
     /** Palabras que van siempre en mayúscula (nombres propios): si una frase empieza así, no se le antepone el nombre. */
     private val properNames: Set<String> by lazy { all.flatMap { it.name.split(" ") }.toSet() }
 
@@ -554,4 +564,27 @@ class Visit(val character: Character, val from: Long, val until: Long, val seen:
         }
         return total
     }
+}
+
+/** El aspecto en JSON, para guardarlo y para la copia de seguridad. */
+fun lookJson(l: Look): org.json.JSONObject = org.json.JSONObject()
+    .put("figure", l.figure.name).put("coat", l.coat).put("hair", l.hair).put("head", l.head.name)
+    .put("beard", l.beard.toDouble()).put("beardColor", l.beardColor).put("prop", l.prop.name)
+    .put("longHair", l.longHair).put("trim", l.trim)
+
+/** Lee un aspecto guardado con [lookJson]. Lanza una excepción si no es válido. */
+fun parseLook(o: org.json.JSONObject): Look {
+    val coat = o.getInt("coat")
+    val hair = o.optInt("hair", rgb(0x5A3A22))
+    return Look(
+        figure = Figure.valueOf(o.getString("figure")),
+        coat = coat,
+        hair = hair,
+        head = Headwear.valueOf(o.optString("head", Headwear.NONE.name)),
+        beard = o.optDouble("beard", 0.0).toFloat().coerceIn(0f, 1f),
+        beardColor = o.optInt("beardColor", hair),
+        prop = Prop.valueOf(o.optString("prop", Prop.NONE.name)),
+        longHair = o.optBoolean("longHair", false),
+        trim = o.optInt("trim", coat),
+    )
 }

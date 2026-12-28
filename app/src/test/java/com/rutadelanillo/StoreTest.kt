@@ -692,6 +692,32 @@ class StoreTest {
     }
 
     @Test
+    fun elPersonajePropioSeGuardaUsaTuNombreYViajaEnLaCopia() {
+        assertNull(store.customLook())
+        store.setHero(Companions.CUSTOM_ID)
+        assertNull(store.hero()) // sin crearlo aún, sigues siendo el caminante
+        val look = Look(Figure.DWARF, rgb(0x3F6A8A), hair = rgb(0x9A4A22), head = Headwear.HELMET, beard = 1f, prop = Prop.AXE, trim = rgb(0xC9A24A))
+        store.setCustomLook(look)
+        assertEquals("Tu personaje", store.hero()!!.name)
+        store.setPlayerName("Juanjo")
+        val hero = store.hero()!!
+        assertEquals("Juanjo", hero.name)
+        assertEquals(Figure.DWARF, hero.look.figure)
+        assertEquals(Prop.AXE, hero.look.prop)
+        assertEquals(1f, hero.look.beard, 0f)
+        // Ningún compañero es «la misma persona» que tu personaje propio.
+        assertEquals(Companions.candidates(800.0).size, Companions.companionsFor(800.0, hero).size)
+
+        val json = store.exportJson()
+        ctx.getSharedPreferences("ruta", Context.MODE_PRIVATE).edit().clear().commit()
+        assertNull(store.hero())
+        store.importJson(json)
+        assertEquals(Companions.CUSTOM_ID, store.hero()!!.id)
+        assertEquals(rgb(0x3F6A8A), store.customLook()!!.coat)
+        assertEquals(Headwear.HELMET, store.customLook()!!.head)
+    }
+
+    @Test
     fun elNombreSeGuardaLimpioYViajaEnLaCopia() {
         assertNull(store.playerName())
         store.setPlayerName("  Juan   José  ")

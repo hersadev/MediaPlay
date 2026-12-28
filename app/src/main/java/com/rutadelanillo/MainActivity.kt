@@ -60,6 +60,34 @@ class MainActivity : Activity() {
         /** Texto oscuro fijo, para encima del dorado (se lee igual en claro y en oscuro). */
         private val ON_GOLD = rgb(0x2B2419)
         private val GOLD = rgb(0xE2AE3A)
+
+        /** Opciones para crear tu personaje. */
+        private val CUSTOM_FIGURES = listOf(
+            Figure.HOBBIT to "Hobbit", Figure.WIZARD to "Mago", Figure.RANGER to "Montaraz", Figure.ELF to "Elfo",
+            Figure.DWARF to "Enano", Figure.WARRIOR to "Guerrero", Figure.LADY to "Dama",
+        )
+        private val CUSTOM_HEADS = listOf(
+            Headwear.NONE to "Nada", Headwear.HOOD to "Capucha", Headwear.POINTY_HAT to "Sombrero de mago",
+            Headwear.HELMET to "Casco", Headwear.FEATHER_HAT to "Sombrero con pluma",
+        )
+        private val CUSTOM_BEARDS = listOf(0f to "Sin barba", 0.25f to "Corta", 0.5f to "Media", 1f to "Larga")
+        private val CUSTOM_PROPS = listOf(
+            Prop.NONE to "Nada", Prop.STAFF to "Bastón", Prop.SWORD to "Espada", Prop.BOW to "Arco",
+            Prop.AXE to "Hacha", Prop.SHIELD to "Escudo", Prop.PANS to "Cazuelas", Prop.BOOK to "Libro",
+        )
+        private val CUSTOM_COATS = listOf(
+            rgb(0x5E6E4A) to "Verde", rgb(0x3E4A36) to "Verde oscuro", rgb(0x8A6A3A) to "Marrón", rgb(0x3F6A8A) to "Azul",
+            rgb(0x3A62A8) to "Azul vivo", rgb(0x7A2E2A) to "Granate", rgb(0xA8402E) to "Rojo", rgb(0x5A3E6E) to "Morado",
+            rgb(0x7D7F80) to "Gris", rgb(0xE8E6DE) to "Blanco", rgb(0x2E2E34) to "Negro",
+        )
+        private val CUSTOM_TRIMS = listOf(
+            rgb(0x8A7A5A) to "Arena", rgb(0xC9A24A) to "Dorado", rgb(0x5E7A3A) to "Verde", rgb(0xA84A2E) to "Teja",
+            rgb(0xE0B42A) to "Amarillo", rgb(0x8A8A8A) to "Plata", rgb(0x3A3A40) to "Oscuro", rgb(0xEDEBE2) to "Blanco",
+        )
+        private val CUSTOM_HAIR = listOf(
+            rgb(0x2E2620) to "Negro", rgb(0x3A2618) to "Castaño oscuro", rgb(0x8A5A2B) to "Castaño", rgb(0xB0793A) to "Rubio oscuro",
+            rgb(0xE6CF8A) to "Rubio", rgb(0x9A4A22) to "Pelirrojo", rgb(0xB9B9B4) to "Canoso", rgb(0xF2F0EA) to "Blanco",
+        )
         private val THEMES = arrayOf("Como el sistema", "Claro", "Oscuro")
         private val STRIDES = arrayOf("Corta", "Normal", "Larga")
 
@@ -116,6 +144,8 @@ class MainActivity : Activity() {
     private lateinit var companionText: TextView
     private lateinit var nameText: TextView
     private val heroCells = mutableListOf<Pair<String?, LinearLayout>>()
+    private var customPortrait: PortraitView? = null
+    private var customLabel: TextView? = null
     private lateinit var mateBox: LinearLayout
     private lateinit var matePortrait: PortraitView
     private lateinit var mateTitle: TextView
@@ -482,8 +512,9 @@ class MainActivity : Activity() {
         me.addView(text("¿Quién eres?", 15f, INK, bold = true))
         me.addView(text("Así te verás en el paisaje de la app y del widget. Tu personaje nunca te visitará como compañero.", 12f, MUTED), lp(bottom = 8))
 
-        // Cuadrícula de retratos: el caminante y todos los personajes, de tres en tres.
-        val options: List<Character?> = listOf<Character?>(null) + Companions.all
+        // Cuadrícula de retratos: el caminante, todos los personajes y, al final, el tuyo propio.
+        val mine = Companions.custom(store.customLook() ?: Companions.DEFAULT_LOOK, store.playerName())
+        val options: List<Character?> = listOf<Character?>(null) + Companions.all + mine
         heroCells.clear()
         for (chunk in options.chunked(3)) {
             val row = hRow().apply { gravity = Gravity.TOP }
@@ -492,11 +523,15 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_HORIZONTAL
                     setPadding(dp(4), dp(4), dp(4), dp(6))
                     isClickable = true
-                    contentDescription = c?.name ?: "Caminante encapuchado"
-                    setOnClickListener { setHero(c) }
+                    contentDescription = when {
+                        c?.id == Companions.CUSTOM_ID -> if (store.customLook() == null) "Crear tu personaje" else "Tu personaje. Toca para cambiarlo"
+                        else -> c?.name ?: "Caminante encapuchado"
+                    }
+                    setOnClickListener { if (c?.id == Companions.CUSTOM_ID) editCustomLook() else setHero(c) }
                 }
                 val pic = PortraitView(this).apply {
                     look = c?.look
+                    if (c?.id == Companions.CUSTOM_ID) customPortrait = this
                     outlineProvider = object : ViewOutlineProvider() {
                         override fun getOutline(view: View, outline: Outline) {
                             outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
@@ -506,9 +541,16 @@ class MainActivity : Activity() {
                 }
                 cell.addView(pic, LinearLayout.LayoutParams(MATCH, dp(104)))
                 cell.addView(
-                    text(c?.let { "${it.emoji} ${it.name}" } ?: "🧥 Caminante", 12f, INK, bold = true).apply {
+                    text(
+                        when {
+                            c?.id == Companions.CUSTOM_ID -> if (store.customLook() == null) "✏️ Crear el mío" else "⭐ El mío"
+                            else -> c?.let { "${it.emoji} ${it.name}" } ?: "🧥 Caminante"
+                        },
+                        12f, INK, bold = true,
+                    ).apply {
                         gravity = Gravity.CENTER
                         maxLines = 2
+                        if (c?.id == Companions.CUSTOM_ID) customLabel = this
                     },
                     lp(top = 4),
                 )
@@ -1215,6 +1257,134 @@ class MainActivity : Activity() {
         Alarms.scheduleCompanion(this)
         val bye = if (c != null && mate != null && mate.person == c.person) " ${mate.name} ya no te acompaña: ahora eres tú." else ""
         toast((if (c == null) "Vuelves a ser el caminante encapuchado." else "Ahora caminas como ${c.name}.") + bye)
+    }
+
+    /**
+     * Crea o cambia tu personaje propio: silueta, colores, cabeza, barba, objeto y pelo, con una
+     * vista previa que se actualiza al momento. Al guardar, pasas a caminar con él.
+     */
+    private fun editCustomLook() {
+        val start = store.customLook() ?: Companions.DEFAULT_LOOK
+        var figure = start.figure
+        var coat = start.coat
+        var trim = start.trim
+        var hair = start.hair
+        var head = start.head
+        var beard = start.beard
+        var prop = start.prop
+        var longHair = start.longHair
+        fun look() = Look(figure, coat, hair = hair, head = head, beard = beard, beardColor = hair, prop = prop, longHair = longHair, trim = trim)
+
+        val preview = PortraitView(this).apply {
+            look = look()
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
+                }
+            }
+            clipToOutline = true
+        }
+        val box = vBox().apply { setPadding(dp(20), dp(16), dp(20), dp(4)) }
+        box.addView(text("Tu personaje", 22f, INK, bold = true, serif = true), lp(bottom = 4))
+        box.addView(text("Así caminarás en el paisaje de la app y del widget.", 13f, MUTED), lp(bottom = 10))
+        box.addView(preview, LinearLayout.LayoutParams(MATCH, dp(170)).apply { bottomMargin = dp(8) })
+        fun refresh() { preview.look = look() }
+
+        choiceRow(box, "Silueta", CUSTOM_FIGURES.map { it.second }, CUSTOM_FIGURES.indexOfFirst { it.first == figure }) {
+            figure = CUSTOM_FIGURES[it].first
+            refresh()
+        }
+        colorRow(box, "Ropa", CUSTOM_COATS, coat) { coat = it; refresh() }
+        colorRow(box, "Detalles (chaleco, cinturón)", CUSTOM_TRIMS, trim) { trim = it; refresh() }
+        colorRow(box, "Pelo y barba", CUSTOM_HAIR, hair) { hair = it; refresh() }
+        choiceRow(box, "Pelo", listOf("Corto", "Largo"), if (longHair) 1 else 0) { longHair = it == 1; refresh() }
+        choiceRow(box, "Cabeza", CUSTOM_HEADS.map { it.second }, CUSTOM_HEADS.indexOfFirst { it.first == head }) {
+            head = CUSTOM_HEADS[it].first
+            refresh()
+        }
+        choiceRow(box, "Barba", CUSTOM_BEARDS.map { it.second }, CUSTOM_BEARDS.indexOfFirst { it.first == beard }.coerceAtLeast(0)) {
+            beard = CUSTOM_BEARDS[it].first
+            refresh()
+        }
+        choiceRow(box, "Lleva", CUSTOM_PROPS.map { it.second }, CUSTOM_PROPS.indexOfFirst { it.first == prop }) {
+            prop = CUSTOM_PROPS[it].first
+            refresh()
+        }
+
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Usar este personaje") { _, _ ->
+                val wasMine = store.hero()?.id == Companions.CUSTOM_ID
+                store.setCustomLook(look())
+                store.setHero(Companions.CUSTOM_ID)
+                customPortrait?.look = look()
+                customLabel?.text = "⭐ El mío"
+                changed()
+                Alarms.scheduleCompanion(this)
+                toast(if (wasMine) "Personaje guardado." else "Ahora caminas con tu propio personaje.")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Una fila de opciones de texto que se pueden deslizar; [onPick] recibe la elegida. */
+    private fun choiceRow(box: LinearLayout, title: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+        box.addView(text(title, 13f, MUTED, bold = true), lp(top = 8, bottom = 4))
+        val row = hRow()
+        val chips = labels.mapIndexed { i, label ->
+            text(label, 14f, INK, bold = i == selected).apply {
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                isClickable = true
+                isFocusable = true
+            }
+        }
+        fun mark(sel: Int) = chips.forEachIndexed { i, chip ->
+            chip.background = if (i == sel) rounded(NOTICE, GOLD) else rounded(CARD, LINE)
+            chip.typeface = if (i == sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            chip.isSelected = i == sel
+        }
+        chips.forEachIndexed { i, chip ->
+            chip.setOnClickListener { mark(i); onPick(i) }
+            row.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        mark(selected)
+        box.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
+    }
+
+    /** Una fila de colores redondos; [onPick] recibe el elegido. */
+    private fun colorRow(box: LinearLayout, title: String, colors: List<Pair<Int, String>>, selected: Int, onPick: (Int) -> Unit) {
+        box.addView(text(title, 13f, MUTED, bold = true), lp(top = 8, bottom = 4))
+        val row = hRow()
+        val dots = colors.map { (color, name) ->
+            View(this).apply {
+                contentDescription = name
+                isClickable = true
+                isFocusable = true
+                tag = color
+            }
+        }
+        fun mark(sel: Int) = dots.forEach { d ->
+            val color = d.tag as Int
+            d.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color)
+                if (color == sel) setStroke(dp(3), INK) else setStroke(dp(1), LINE)
+            }
+            d.isSelected = color == sel
+        }
+        dots.forEach { d ->
+            d.setOnClickListener { mark(d.tag as Int); onPick(d.tag as Int) }
+            row.addView(d, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
+        }
+        mark(selected)
+        box.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
     }
 
     private fun chooseCompanionDays() {
