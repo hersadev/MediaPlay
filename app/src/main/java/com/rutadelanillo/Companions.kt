@@ -98,7 +98,7 @@ object Companions {
                 "Si te cansas, paramos. Pero luego seguimos, ¿eh?",
                 "Ojalá hubiera traído más patatas. Siempre faltan patatas.",
                 "Mi tío decía que el camino se come a bocados pequeños.",
-                "Tú tranquilo, que yo vigilo la mochila.",
+                "Tú no te preocupes, que yo vigilo la mochila.",
                 "Un trago de agua y seguimos, que se nos va el día.",
                 "Esto lo contaremos en la posada, ya verás.",
                 "Andar con buen tiempo es como cuidar un jardín: da gusto.",
@@ -488,20 +488,41 @@ class Visit(val character: Character, val from: Long, val until: Long, val seen:
      * horas de noche no cuentan, así que ninguna frase se gasta mientras duermes. Cada visita
      * baraja sus frases a su manera (según cuándo llegó), así que no repite en la misma visita y
      * de una visita a otra dice cosas distintas.
+     *
+     * Con [m]: si durante la visita acabas de entrar en una zona, de volver tras unos días o de
+     * hacer un día largo, reacciona a eso hasta su siguiente cambio de frase. Si no, una de cada
+     * dos frases habla de la zona en la que estáis, cuando tiene algo que decir de ella.
      */
-    fun line(now: Long, name: String? = null): String {
+    fun line(now: Long, name: String? = null, m: Moment = Moment()): String {
         val lines = character.lines
         val n = awakeMs(now) / Companions.LINE_MS
-        val line = lines[order[Math.floorMod(n, lines.size.toLong()).toInt()]]
+        val zoneLines = m.kind?.let { CompanionLines.byZone[character.id]?.get(it) }.orEmpty()
+        val line = reaction(now, n, m)
+            ?: zoneLines.takeIf { n % 2 == 1L && it.isNotEmpty() }?.let { it[zoneOrder(it.size, m.kind!!)[((n / 2) % it.size).toInt()]] }
+            ?: lines[order[Math.floorMod(n, lines.size.toLong()).toInt()]]
         // Te llama por tu nombre en una de cada dos frases, para que no canse.
         return if (n % 2 == 0L) Companions.addressed(line, name) else line
     }
 
+    /** La reacción a algo que ha pasado durante la visita en este mismo tramo de frase, si lo hay. */
+    private fun reaction(now: Long, n: Long, m: Moment): String? {
+        val r = CompanionLines.reactions[character.id] ?: return null
+        fun happened(t: Long?) = t != null && t >= from && t <= now && awakeMs(t) / Companions.LINE_MS == n
+        return when {
+            happened(m.zoneAt) -> r.newZone
+            happened(m.backAt) -> r.back
+            happened(m.bigDayAt) -> r.bigDay
+            else -> null
+        }
+    }
+
+    private fun zoneOrder(size: Int, kind: Kind): List<Int> = (0 until size).shuffled(java.util.Random(from xor kind.ordinal.toLong()))
+
     /** Lo que se enseña en la app y el widget: la frase de día o que está descansando de noche. */
-    fun says(now: Long, name: String? = null): String = if (asleep(now)) {
+    fun says(now: Long, name: String? = null, m: Moment = Moment()): String = if (asleep(now)) {
         "💤 ${character.name} descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00."
     } else {
-        "${character.emoji} ${character.name}: «${line(now, name)}»"
+        "${character.emoji} ${character.name}: «${line(now, name, m)}»"
     }
 
     /** Cuándo cambia lo que dice: la siguiente frase, la hora de dormir o la de despertar. */
