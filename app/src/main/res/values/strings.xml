@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ruta del anillo</string>
+    <string name="widget_mini_name">Ruta del anillo (mini)</string>
+    <string name="widget_mini_desc">Tu zona, tus km y la barra del viaje en una línea</string>
     <string name="widget_desc">Apunta tus kilómetros y avanza hasta el Monte del Destino</string>
 </resources>

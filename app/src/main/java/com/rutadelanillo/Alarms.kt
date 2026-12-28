@@ -15,12 +15,14 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Alarmas de la app: el recordatorio amable de la tarde y la llegada o marcha de los compañeros.
+ * Alarmas de la app: el recordatorio amable de la tarde, la llegada o marcha de los compañeros y
+ * la lectura de pasos cada hora.
  * Son inexactas (Android puede retrasarlas unos minutos para ahorrar batería).
  */
 object Alarms {
     const val ACTION_REMIND = "com.rutadelanillo.REMIND"
     const val ACTION_COMPANION = "com.rutadelanillo.COMPANION"
+    const val ACTION_STEPS = "com.rutadelanillo.STEPS"
     private const val CHANNEL = "camino"
     private const val ID_REMIND = 1
     private const val ID_COMPANION = 2
@@ -28,6 +30,22 @@ object Alarms {
     fun scheduleAll(context: Context) {
         scheduleReminder(context)
         scheduleCompanion(context)
+        scheduleSteps(context)
+    }
+
+    /**
+     * Con los pasos activados, los lee más o menos cada hora para que «Hoy +X km» del widget vaya
+     * al día. No despierta al teléfono: si está en reposo, lo hace al encender la pantalla. Solo
+     * suma algo si Health Connect deja leer los pasos en segundo plano.
+     */
+    fun scheduleSteps(context: Context, now: Long = System.currentTimeMillis()) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val pi = pending(context, ACTION_STEPS, 32)
+        if (!Store(context).stepsOn()) {
+            am.cancel(pi)
+            return
+        }
+        am.setInexactRepeating(AlarmManager.RTC, now + AlarmManager.INTERVAL_HOUR, AlarmManager.INTERVAL_HOUR, pi)
     }
 
     fun scheduleReminder(context: Context, now: Long = System.currentTimeMillis()) {
@@ -141,6 +159,10 @@ class AlarmReceiver : BroadcastReceiver() {
                     Alarms.notifyCompanion(context, v, store.playerName())
                 }
                 Alarms.scheduleCompanion(context)
+            }
+
+            Alarms.ACTION_STEPS -> {
+                if (store.stepsOn() && Steps.sync(context, background = true).getOrNull() != null) AutoBackup.run(context)
             }
 
             else -> Alarms.scheduleAll(context) // reinicio o actualización

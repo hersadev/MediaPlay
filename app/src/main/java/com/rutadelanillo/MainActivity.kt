@@ -707,7 +707,7 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val h = v.hoursLeft(now)
         companionTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
-        val says = if (v.asleep(now)) "💤 Descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00." else "«${v.line(now, s.playerName)}»"
+        val says = if (v.asleep(now)) "💤 Descansa junto al fuego hasta las ${Companions.WAKE_HOUR}:00." else "«${v.line(now, s.playerName, s.moment)}»"
         companionText.text = "$says\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
     }
 
@@ -728,7 +728,7 @@ class MainActivity : Activity() {
         matePortrait.look = v.character.look
         val h = v.hoursLeft(now)
         mateTitle.text = "${v.character.emoji} ${v.character.name} camina contigo"
-        val says = if (v.asleep(now)) "💤 Ahora descansa junto al fuego." else "«${v.line(now, s.playerName)}»"
+        val says = if (v.asleep(now)) "💤 Ahora descansa junto al fuego." else "«${v.line(now, s.playerName, s.moment)}»"
         mateText.text = "$says\nSe marcha en ${if (h <= 1) "menos de una hora" else "$h horas"}."
     }
 
@@ -879,17 +879,26 @@ class MainActivity : Activity() {
 
     /** Suma km; [day] (días desde 1970) para apuntarlos en un día pasado. */
     private fun addKm(km: Double, day: Long? = null) {
+        val warn = store.stepsWarnPending()
         val r = store.add(km, day = day)
+        if (warn) store.markStepsWarned()
         changed()
         val whenTxt = if (day != null && day < LocalDate.now().toEpochDay()) " el ${dayLabel(LocalDate.ofEpochDay(day))}" else ""
-        afterAdd(r, "+${Fmt.km(km)} km$whenTxt · llevas ${Fmt.km(r.total)} km")
+        afterAdd(
+            r, "+${Fmt.km(km)} km$whenTxt · llevas ${Fmt.km(r.total)} km",
+            note = if (warn) "👣 Ojo: ya sumas tus pasos. Si el móvil ha contado este paseo, se sumará dos veces. Los botones sirven para lo que no cuente el móvil, por ejemplo si saliste sin él." else null,
+        )
     }
 
-    /** Lo que se enseña tras sumar: la zona o el hito nuevos, los premios, la bienvenida o un aviso breve. */
-    private fun afterAdd(r: AddResult, short: String) {
+    /**
+     * Lo que se enseña tras sumar: la zona o el hito nuevos, los premios, la bienvenida o un aviso
+     * breve. [note]: un aviso más que añadir al final.
+     */
+    private fun afterAdd(r: AddResult, short: String, note: String? = null) {
         val extra = buildList {
             if (r.welcomeBack) add("👋 ¡Qué bien verte de nuevo en el camino${withName()}! Volver también es avanzar.")
             r.unlocked.forEach { add("🎁 Premio desbloqueado: ${it.name}") }
+            note?.let { add(it) }
         }
         when {
             store.pendingCelebration() != null || store.pendingWaypoint() != null -> showNext(extra)
@@ -980,7 +989,7 @@ class MainActivity : Activity() {
             addView(text("${c.emoji} ${c.name}", 24f, INK, bold = true, serif = true), lp(top = 2, bottom = 6))
             addView(text(c.intro, 15f, MUTED))
             val now = System.currentTimeMillis()
-            if (!v.asleep(now)) addView(text("«${v.line(now, store.playerName())}»", 15f, INK), lp(top = 12))
+            if (!v.asleep(now)) addView(text("«${v.line(now, store.playerName(), s.moment)}»", 15f, INK), lp(top = 12))
             addView(text("Estará contigo 24 horas. ¡Aprovecha para caminar juntos!", 14f, INK, bold = true), lp(top = 12))
         }
         AlertDialog.Builder(this)
@@ -1304,6 +1313,7 @@ class MainActivity : Activity() {
             return
         }
         store.setStepsOn(true)
+        Alarms.scheduleSteps(this)
         refreshSteps()
         toast("¡Hecho! Desde hoy tus pasos suman kilómetros")
         syncSteps(manual = true)
@@ -1311,6 +1321,7 @@ class MainActivity : Activity() {
 
     private fun disableSteps() {
         store.setStepsOn(false)
+        Alarms.scheduleSteps(this)
         refreshSteps()
         toast("Ya no se suman los pasos. Los km que sumaron se quedan.")
     }

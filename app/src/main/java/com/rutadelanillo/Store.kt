@@ -95,6 +95,8 @@ class Snapshot(
     val hero: Character? = null,
     /** Cómo quieres que te llamen; null si no has puesto nombre. */
     val playerName: String? = null,
+    /** La zona y lo que ha pasado hoy, para que el compañero hable de ello. */
+    val moment: Moment = Moment(zone.kind),
 ) {
     companion object {
         /** A partir de cuántos días sin apuntar nada te espera el caminante en el widget. */
@@ -144,12 +146,19 @@ class Snapshot(
 
     /** Zona y km hasta la siguiente, versión corta para el widget. */
     /** Frase del compañero para el widget y la app (de noche, que descansa); vacía si caminas sin compañía. */
-    fun companionSays(now: Long): String = companion?.says(now, playerName) ?: ""
+    fun companionSays(now: Long): String = companion?.says(now, playerName, moment) ?: ""
 
     fun widgetZoneLine(): String = when {
         finished -> "Zona ${zone.index + 1} de ${Route.zones.size} · ¡viaje completado!"
         next == null -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la cima"
         else -> "Zona ${zone.index + 1} de ${Route.zones.size} · quedan ${Fmt.km(kmToNext)} km para la siguiente"
+    }
+
+    /** Los km que faltan, versión corta para cuando la línea comparte fila con una pastilla. */
+    fun widgetKmLeft(): String = when {
+        finished -> "¡Viaje completado!"
+        next == null -> "Faltan ${Fmt.km(kmToNext)} km para la cima"
+        else -> "Faltan ${Fmt.km(kmToNext)} km"
     }
 
     /** Aviso amable del widget tras unos días sin caminar. Vacío en otro caso (el widget lo oculta). */
@@ -176,6 +185,9 @@ class Store(context: Context) {
     companion object {
         /** Entradas que se conservan una a una (las más antiguas se suman a un total fijo). */
         const val MAX_ENTRIES = 1000
+
+        /** Km de un día a partir de los que el compañero te felicita por la caminata. */
+        const val BIG_DAY_KM = 5.0
         const val APP_ID = "ruta-del-anillo"
 
         /** Pasos por km según la zancada: corta, normal y larga. */
@@ -241,10 +253,16 @@ class Store(context: Context) {
         return AddResult(after, before, if (za > zb) Route.zones[za] else null, unlocked, passed, daysAway)
     }
 
-    fun undo(): Entry? = synchronized(LOCK) {
+    /**
+     * Quita lo último que se apuntó. Con [onlyToday] (el widget) solo quita km de hoy: la última
+     * entrada de hoy, aunque después se haya apuntado algo en un día pasado. Null si no hay nada.
+     */
+    fun undo(onlyToday: Boolean = false, now: Long = System.currentTimeMillis()): Entry? = synchronized(LOCK) {
         val list = entries()
-        if (list.isEmpty()) return@synchronized null
-        val removed = list.removeAt(list.size - 1)
+        val today = epochDay(now)
+        val i = if (onlyToday) list.indexOfLast { !it.dated && epochDay(it.t) == today } else list.lastIndex
+        if (i < 0) return@synchronized null
+        val removed = list.removeAt(i)
         p.edit().putString("entries", entriesJson(list).toString()).commit()
         return removed
     }
@@ -435,6 +453,13 @@ class Store(context: Context) {
 
     /** Si se suman los pasos de Health Connect. */
     fun stepsOn(): Boolean = p.getLong("stepsSince", -1L) >= 0
+
+    /**
+     * Si toca avisar, una sola vez, de que con los pasos activados un paseo apuntado a mano
+     * puede contarse dos veces.
+     */
+    fun stepsWarnPending(): Boolean = stepsOn() && !p.getBoolean("stepsWarned", false)
+    fun markStepsWarned() { p.edit().putBoolean("stepsWarned", true).commit() }
 
     /** Desde qué día (días desde 1970) se cuentan los pasos: los anteriores no se suman. */
     fun stepsSince(): Long = p.getLong("stepsSince", -1L)
@@ -651,7 +676,33 @@ class Store(context: Context) {
             companion = companion(now),
             hero = hero(),
             playerName = playerName(),
+            moment = moment(list, zone, today),
         )
+    }
+
+    /**
+     * Cuándo ha pasado hoy algo a lo que el compañero reacciona: entrar en la zona actual, volver
+     * tras [Snapshot.WELCOME_BACK_DAYS] días o más sin caminar, o pasar de [BIG_DAY_KM] km (o de
+     * vez y media lo habitual, si sueles andar más).
+     */
+    private fun moment(list: List<Entry>, zone: Zone, today: Long): Moment {
+        var running = baseKm()
+        var zoneAt: Long? = null
+        for (e in list) {
+            val before = running
+            running += e.km
+            if (zone.index > 0 && before < zone.startKm && running >= zone.startKm) zoneAt = e.t
+        }
+        val todays = list.filter { !it.dated && epochDay(it.t) == today }
+        val backAt = todays.minByOrNull { it.t }?.let { first ->
+            val prev = list.filter { it.t < first.t }.maxOfOrNull { it.t } ?: return@let null
+            first.t.takeIf { today - epochDay(prev) >= Snapshot.WELCOME_BACK_DAYS }
+        }
+        val usual = list.filter { epochDay(it.t) in (today - 14) until today }.sumOf { it.km } / 14
+        val big = maxOf(BIG_DAY_KM, usual * 1.5)
+        var day = 0.0
+        val bigDayAt = todays.sortedBy { it.t }.firstOrNull { day += it.km; day >= big }?.t
+        return Moment(zone.kind, zoneAt?.takeIf { epochDay(it) == today }, backAt, bigDayAt)
     }
 
     /** Km por día de los últimos 14 días (o desde que empezaste, si hace menos). */

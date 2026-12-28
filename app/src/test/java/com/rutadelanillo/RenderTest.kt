@@ -138,6 +138,19 @@ class RenderTest {
             v.draw(c)
             save(bmp, "$name.png")
         }
+        for ((name, size) in listOf("widget_mini" to (300 to 50), "widget_mini_estrecho" to (120 to 50))) {
+            val v = RutaWidget.buildMini(ctx, size.first).apply(ctx, FrameLayout(ctx))
+            val wPx = (size.first * d).toInt()
+            val hPx = (size.second * d).toInt()
+            v.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, wPx, hPx)
+            val bmp = Bitmap.createBitmap(wPx + 60, hPx + 60, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(Color.rgb(70, 90, 120))
+            c.translate(30f, 30f)
+            v.draw(c)
+            save(bmp, "$name.png")
+        }
     }
 
     @Test

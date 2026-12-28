@@ -59,6 +59,21 @@ class StoreTest {
     }
 
     @Test
+    fun elWidgetSoloDeshaceLoDeHoy() {
+        val now = System.currentTimeMillis()
+        val today = epochDay(now)
+        store.add(4.0, now - 86_400_000L) // ayer
+        assertNull(store.undo(onlyToday = true, now = now))
+        assertEquals(4.0, store.total(), 0.0)
+
+        store.add(1.0, now)
+        store.add(2.0, now, day = today - 3) // apuntado hoy, pero para hace tres días
+        assertEquals(1.0, store.undo(onlyToday = true, now = now)!!.km, 0.0)
+        assertNull(store.undo(onlyToday = true, now = now))
+        assertEquals(6.0, store.total(), 0.0)
+    }
+
+    @Test
     fun premioCanjeadoSigueCanjeadoAunqueDeshagas() {
         store.add(35.0)
         val first = store.rewards().first()
@@ -614,6 +629,66 @@ class StoreTest {
             assertEquals(at(1, 9), v.nextLineAt(at(0, 23, 30)))
             assertEquals(at(1, 9), v.nextLineAt(at(1, 3)))
         }
+    }
+
+    @Test
+    fun elCompaneroReaccionaALoQuePasaDuranteLaVisita() {
+        val c = Companions.byId("sam")!!
+        val r = CompanionLines.reactions.getValue("sam")
+        val v = Visit(c, at(0, 10), at(1, 10), seen = true)
+        // Entras en zona a las 11: lo comenta hasta su siguiente cambio de frase (14:00).
+        val m = Moment(Kind.SHIRE, zoneAt = at(0, 11))
+        assertEquals(r.newZone, v.line(at(0, 12), m = m))
+        assertTrue(v.line(at(0, 14, 30), m = m) != r.newZone)
+        // Lo que pasó antes de que llegara no lo comenta.
+        assertTrue(v.line(at(0, 10, 30), m = Moment(Kind.SHIRE, zoneAt = at(0, 9))) != r.newZone)
+        assertEquals(r.back, v.line(at(0, 15), m = Moment(Kind.SHIRE, backAt = at(0, 14, 30))))
+        assertEquals(r.bigDay, v.line(at(0, 19), m = Moment(Kind.SHIRE, bigDayAt = at(0, 18, 10))))
+        // Si no pasa nada, una de cada dos frases habla de la zona.
+        assertTrue(v.line(at(0, 14, 30), m = Moment(Kind.SHIRE)) in CompanionLines.byZone.getValue("sam").getValue(Kind.SHIRE))
+    }
+
+    @Test
+    fun elMomentoSaleDeLasEntradasDeHoy() {
+        store.add(3.0, at(-5, 10))
+        store.add(4.0, at(0, 10)) // vuelve tras cinco días
+        var m = store.snapshot(at(0, 10, 5)).moment
+        assertEquals(at(0, 10), m.backAt)
+        assertNull(m.bigDayAt)
+        store.add(2.0, at(0, 12)) // 6 km hoy: día largo
+        assertEquals(at(0, 12), store.snapshot(at(0, 12, 5)).moment.bigDayAt)
+        assertNull(store.snapshot(at(0, 12, 5)).moment.zoneAt)
+        store.add(75.0, at(0, 13)) // 84 km: entra en el Bosque Viejo
+        m = store.snapshot(at(0, 13, 5)).moment
+        assertEquals(at(0, 13), m.zoneAt)
+        assertEquals(Kind.FOREST, m.kind)
+    }
+
+    @Test
+    fun lasFrasesDeZonaYLasReaccionesSonDePersonajesQueLasPuedenDecir() {
+        for (c in Companions.all) assertTrue(c.name, c.id in CompanionLines.reactions)
+        for ((id, r) in CompanionLines.reactions) {
+            assertTrue(id, Companions.byId(id) != null)
+            for (l in listOf(r.newZone, r.back, r.bigDay)) assertTrue("$id: $l", l.length <= 66)
+        }
+        for ((id, zones) in CompanionLines.byZone) {
+            val c = Companions.byId(id)!!
+            for ((kind, lines) in zones) {
+                // Que pueda acompañarte en alguna zona de ese tipo.
+                val reachable = Route.zones.any { z -> z.kind == kind && z.startKm < c.toKm && Route.endKm(z.index) > c.fromKm }
+                assertTrue("$id no pasa por $kind", reachable)
+                for (l in lines) assertTrue("$id: $l", l.length <= 66)
+            }
+        }
+    }
+
+    @Test
+    fun avisaUnaSolaVezDeQueUnPaseoPuedeContarDoble() {
+        assertFalse(store.stepsWarnPending()) // sin pasos no hace falta
+        store.setStepsOn(true)
+        assertTrue(store.stepsWarnPending())
+        store.markStepsWarned()
+        assertFalse(store.stepsWarnPending())
     }
 
     @Test
