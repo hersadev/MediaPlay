@@ -671,11 +671,24 @@ class StoreTest {
     }
 
     @Test
+    fun cadaVisitaDiceFrasesDistintas() {
+        val c = Companions.all.first()
+        // Cuatro frases por visita; en diez visitas salen muchas más que las de una sola.
+        val seen = (0 until 10).flatMap { d ->
+            val v = Visit(c, at(d * 5, 9), at(d * 5 + 1, 9), seen = true)
+            (0..3).map { v.line(at(d * 5, 10 + it * 4)) }
+        }.toSet()
+        assertTrue("${seen.size} frases distintas", seen.size > 8)
+    }
+
+    @Test
     fun todosLosPersonajesTienenFrasesYUnTramoValido() {
         assertEquals(Companions.all.size, Companions.all.map { it.id }.toSet().size)
         for (c in Companions.all) {
-            assertTrue("${c.name}: ${c.lines.size} frases", c.lines.size >= 8)
+            assertTrue("${c.name}: ${c.lines.size} frases", c.lines.size >= 16)
             assertEquals(c.name, c.lines.size, c.lines.toSet().size)
+            // Cortas, para que quepan en dos líneas del widget con el nombre delante.
+            for (l in c.lines) assertTrue("${c.name}: $l", l.length <= 66)
             assertTrue(c.fromKm < c.toKm)
         }
         // En cualquier punto del viaje hay al menos tres posibles compañeros.

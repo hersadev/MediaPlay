@@ -73,6 +73,14 @@ object Companions {
                 "Lo difícil no es el camino, es empezar. Y ya hemos empezado.",
                 "Llevo algo pesado en el bolsillo, pero contigo pesa menos.",
                 "Cuando volvamos a casa, nos sentaremos al sol.",
+                "Hay días en que el camino pesa. Hoy no es uno de ellos.",
+                "Me gusta oír tus pasos al lado de los míos.",
+                "Mira atrás un momento: todo eso lo has andado tú.",
+                "A veces basta con llegar al siguiente árbol.",
+                "Un poco de sol en la cara y se me olvida el cansancio.",
+                "Seguro que en casa nos imaginan ya muy lejos.",
+                "No sé qué hay detrás de la colina, pero quiero verlo.",
+                "Gracias por no dejarme caminar solo.",
             ),
         ),
         Character(
@@ -88,6 +96,14 @@ object Companions {
                 "Hoy el camino huele a pan recién hecho. O será mi mochila.",
                 "No mires lo que falta. Mira lo que ya has andado.",
                 "Si te cansas, paramos. Pero luego seguimos, ¿eh?",
+                "Ojalá hubiera traído más patatas. Siempre faltan patatas.",
+                "Mi tío decía que el camino se come a bocados pequeños.",
+                "Tú tranquilo, que yo vigilo la mochila.",
+                "Un trago de agua y seguimos, que se nos va el día.",
+                "Esto lo contaremos en la posada, ya verás.",
+                "Andar con buen tiempo es como cuidar un jardín: da gusto.",
+                "Cuando lleguemos, te preparo algo caliente.",
+                "Mira esas flores. En casa no tenemos de esas.",
             ),
         ),
         Character(
@@ -103,6 +119,14 @@ object Companions {
                 "Desde aquí ya se ve más mundo que ayer.",
                 "Venga, hasta aquel poste y luego decidimos.",
                 "Un buen explorador también disfruta del paseo.",
+                "He marcado en el mapa dónde paramos. Y dónde seguimos.",
+                "Si este mapa no miente, vamos mejor de lo previsto.",
+                "Los mapas no dicen lo bien que sienta andar.",
+                "Apunto este tramo como recorrido con éxito.",
+                "Un explorador vuelve siempre con kilómetros nuevos.",
+                "Esa colina no estaba en el mapa. Mejor: así la estrenamos.",
+                "Paso a paso se dibuja el mapa de verdad.",
+                "¿Por dónde seguimos? Por donde nos lleven los pies.",
             ),
         ),
         Character(
@@ -118,6 +142,14 @@ object Companions {
                 "¿Echamos una carrera? Vale, mejor andando.",
                 "Cuando lleguemos, nos contaremos esto mil veces.",
                 "Si cantamos, el camino se hace corto.",
+                "¿Eso que huele es pan? Bueno, sigamos andando.",
+                "Llevo un bocadillo de reserva. Por si acaso.",
+                "Prometo no tocar nada raro por el camino. Casi seguro.",
+                "Andar despierta las ganas de comer. ¡Y de seguir!",
+                "¿Cuánto falta? Da igual, lo estamos pasando bien.",
+                "Me he aprendido una canción nueva para este tramo.",
+                "Si me pierdo, sígueme igual: siempre acabo llegando.",
+                "Hoy me siento capaz de andar hasta la hora de la cena.",
             ),
         ),
         Character(
@@ -136,6 +168,14 @@ object Companions {
                 "La pipa puede esperar. El paseo, mejor ahora.",
                 "No es la prisa lo que lleva lejos, es la constancia.",
                 "Cada vuelta a la manzana es una pequeña aventura.",
+                "Un mago nunca va con prisa, y tú tampoco lo necesitas.",
+                "Lo que importa es qué haces con el camino que tienes.",
+                "Has hecho más de lo que crees. Sigue así.",
+                "Hasta los pasos pequeños dejan huella.",
+                "El camino siempre sigue. La cuestión es si lo sigues tú.",
+                "Abre bien los ojos: hay maravillas en cada recodo.",
+                "Descansar no es rendirse. Es prepararse.",
+                "Un día sin caminar no borra los que sí caminaste.",
             ),
         ),
         Character(
@@ -154,6 +194,14 @@ object Companions {
                 "No camines por obligación: camina porque puedes.",
                 "Hoy es un buen día para dar un paso más que ayer.",
                 "Lo que empezaste sigue esperándote. Y vas bien.",
+                "Lo que parecía perdido vuelve cuando sigues andando.",
+                "Cada mañana trae otra oportunidad de dar un paso.",
+                "Tu paso se ha vuelto más firme. Se nota.",
+                "No mires las sombras. Mira hacia donde va la luz.",
+                "El viaje te ha cambiado, y para bien.",
+                "Lo largo del camino es lo que lo hace grande.",
+                "Hasta la noche más larga termina en amanecer.",
+                "Sigue. Lo mejor del camino aún está por llegar.",
             ),
             person = "gandalf",
         ),
@@ -170,6 +218,14 @@ object Companions {
                 "Respira hondo. El aire libre cura muchas cosas.",
                 "Un paso firme vale más que diez apresurados.",
                 "Esta noche, fuego y descanso. Ahora, un tramo más.",
+                "Aprende a leer el terreno y el terreno te guiará.",
+                "Los atajos tientan, pero el camino seguro llega.",
+                "El cansancio pasa. Lo andado se queda.",
+                "Hasta el más curtido empezó con un primer paso.",
+                "Mantén el paso y la mirada al frente.",
+                "He cruzado estas tierras muchas veces. Contigo es mejor.",
+                "La lluvia no detiene a quien sabe adónde va.",
+                "Cuida tus pies, que son tu mejor montura.",
             ),
         ),
         Character(
@@ -185,6 +241,14 @@ object Companions {
                 "Los elfos no tenemos prisa. Y tú tampoco la necesitas.",
                 "Hay estrellas que solo se ven después de un buen paseo.",
                 "El bosque agradece a quien lo cruza sin ruido.",
+                "El viento sopla a favor. Aprovechémoslo.",
+                "Un elfo cuenta el tiempo en estaciones, no en prisas.",
+                "Hay un pájaro cantando. Creo que te anima a ti.",
+                "Mira arriba de vez en cuando: el cielo también acompaña.",
+                "Tu paso es más ligero que ayer. Lo noto.",
+                "Los caminos largos se vuelven hermosos al recorrerlos.",
+                "Desde lo alto de ese árbol se ve tu próxima meta.",
+                "Hasta las montañas parecen pequeñas paso a paso.",
             ),
         ),
         Character(
@@ -203,6 +267,14 @@ object Companions {
                 "Mis piernas son cortas, pero no se rinden.",
                 "Paso a paso, como quien pica piedra.",
                 "Cuando lleguemos, brindaremos. Con agua, si hace falta.",
+                "Las piernas de un enano valen por dos. ¡O casi!",
+                "¡Adelante! Que no se diga que nos paramos.",
+                "Una buena hacha y un buen paso: no hace falta más.",
+                "Esto no es nada. He andado túneles el triple de largos.",
+                "Si un elfo puede, un enano puede el doble.",
+                "Mi barba creció despacio, y mira qué larga. Como el viaje.",
+                "Un poco de esfuerzo hoy y mañana presumimos.",
+                "Las montañas se respetan, pero también se cruzan.",
             ),
         ),
         Character(
@@ -218,6 +290,14 @@ object Companions {
                 "Hoy sostengo yo el escudo. Tú sostén el ritmo.",
                 "Las murallas se levantan piedra a piedra.",
                 "Mira al frente: allí está tu siguiente meta.",
+                "Un escudo pesa menos cuando se lleva con orgullo.",
+                "Hasta el más valiente necesita compañía en el camino.",
+                "Cada paso de hoy te hace más fuerte mañana.",
+                "No hay batalla sin marcha, ni marcha sin primer paso.",
+                "Mi padre estaría orgulloso de este paso firme.",
+                "El sur nos espera. Sigamos sin desfallecer.",
+                "Erguido y con paso firme: así se camina.",
+                "Descansa si hace falta, pero no bajes el escudo.",
             ),
         ),
         Character(
@@ -233,6 +313,14 @@ object Companions {
                 "(Bill se sacude el polvo y espera a que sigas.)",
                 "(Bill olfatea el aire: huele a buen camino.)",
                 "(Bill apoya la cabeza en tu hombro un momento.)",
+                "(Bill mueve las orejas hacia el camino, impaciente.)",
+                "(Bill acepta encantado una zanahoria imaginaria.)",
+                "(Bill te mira de reojo, como pidiendo un poco más.)",
+                "(Bill marca un paso tranquilo y constante.)",
+                "(Bill bebe de un arroyo y vuelve a tu lado.)",
+                "(Bill sacude la crin al sol, feliz.)",
+                "(Bill resopla y aprieta el paso un poquito.)",
+                "(Bill se queda quieto a escuchar los pájaros.)",
             ),
         ),
         Character(
@@ -251,6 +339,14 @@ object Companions {
                 "Ríe y camina, que el día se ilumina.",
                 "Hasta el viento camina, y nunca se cansa.",
                 "Un pie, otro pie, ¡y ya sé que llegaré!",
+                "¡Tom no tiene prisa, y el camino le sonríe!",
+                "Canta conmigo, viajero, que el bosque es compañero.",
+                "¡Hoy el agua corre clara y tu paso no se para!",
+                "Las hojas bailan, los pies avanzan.",
+                "Un paso al sol, otro a la sombra, ¡y la tarde se asombra!",
+                "Ríe el río y ríe el monte, ¡anda hacia el horizonte!",
+                "Botas amarillas, paso ligero, ¡qué bonito es el sendero!",
+                "¡Corre el agua, sopla el viento, y tú avanzas tan contento!",
             ),
         ),
         Character(
@@ -266,6 +362,14 @@ object Companions {
                 "Una aventura no necesita dragones: basta con salir.",
                 "Volveré a casa con historias. Tú también.",
                 "Un hobbit con buen paso es un hobbit feliz.",
+                "Una vez anduve muchísimo más lejos. Y volví con historias.",
+                "Escribiré que seguiste caminando. Es un buen capítulo.",
+                "Un buen paseo abre el apetito y la imaginación.",
+                "Los caminos empiezan en la puerta de casa. No lo olvides.",
+                "Este tramo merece un capítulo entero.",
+                "Cuando era joven también tenía tus ganas de andar.",
+                "No hay libro sin páginas ni viaje sin pasos.",
+                "Me encantan los mapas, pero más los caminos.",
             ),
         ),
         Character(
@@ -281,6 +385,14 @@ object Companions {
                 "Cada paso deja luz detrás de ti.",
                 "No temas al camino largo. Ya estás en él.",
                 "Lleva contigo esta calma cuando salgas del bosque.",
+                "Mira el agua del arroyo: sigue, sin detenerse.",
+                "Llevas dentro más fuerza de la que imaginas.",
+                "El tiempo aquí corre despacio. Disfrútalo.",
+                "Cada día que caminas, tu luz crece un poco.",
+                "Las hojas doradas caen, pero el árbol sigue en pie.",
+                "Confía en tu paso. Te ha traído hasta aquí.",
+                "Hay belleza en el camino, no solo en la meta.",
+                "Que tus pies encuentren siempre un sendero amable.",
             ),
         ),
         Character(
@@ -296,6 +408,14 @@ object Companions {
                 "No hace falta ser el más fuerte, solo seguir.",
                 "Un buen capitán conoce el valor de un paso tranquilo.",
                 "Mañana también estará el camino. Hoy, un poco más.",
+                "Hay más valor en seguir que en correr.",
+                "Un paseo tranquilo aclara la mente.",
+                "Escucha el bosque: aquí nadie tiene prisa.",
+                "Andar sin ruido es un arte. Y lo estás aprendiendo.",
+                "El camino largo enseña paciencia.",
+                "Hay días de marcha y días de calma. Hoy, un poco de cada.",
+                "Yo también prefiero un buen libro, pero ahora toca andar.",
+                "Cuidaré de que este tramo sea tranquilo.",
             ),
         ),
         Character(
@@ -311,6 +431,14 @@ object Companions {
                 "Sméagol conoce atajos… bueno, alguno.",
                 "Nos gusta el camino cuando no quema el sol, no.",
                 "Un pasito, otro pasito. Así, así.",
+                "Nos gusta andar a la sombra, sí, a la sombra.",
+                "Pies descalzos, piedras frías. Seguimos, seguimos.",
+                "No es lejos, no, no. Bueno, un poco.",
+                "Sméagol camina bien, muy bien. Y tú también, sí.",
+                "Agua fresca más adelante, sí. La olemos.",
+                "Despacio, despacio, que nos cansamos, sí.",
+                "Buen viajero, sí. Amable con Sméagol.",
+                "Un poquito más, y luego descansamos. Lo prometemos.",
             ),
         ),
     )
@@ -345,6 +473,9 @@ object Companions {
 
 /** El compañero que está contigo ahora. [until] es cuándo se marcha. */
 class Visit(val character: Character, val from: Long, val until: Long, val seen: Boolean) {
+    /** Orden de las frases en esta visita: siempre el mismo para la misma llegada. */
+    private val order: List<Int> by lazy { character.lines.indices.shuffled(java.util.Random(from)) }
+
     fun hoursLeft(now: Long): Int = ((until - now + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(0)
 
     /** Si ahora está descansando (de 23:00 a 9:00). */
@@ -354,14 +485,14 @@ class Visit(val character: Character, val from: Long, val until: Long, val seen:
 
     /**
      * Lo que dice ahora. Cambia cada [Companions.LINE_MS] (4 horas) de día desde que llegó: las
-     * horas de noche no cuentan, así que ninguna frase se gasta mientras duermes. No repite en la
-     * misma visita y empieza en una frase distinta según la hora de llegada.
+     * horas de noche no cuentan, así que ninguna frase se gasta mientras duermes. Cada visita
+     * baraja sus frases a su manera (según cuándo llegó), así que no repite en la misma visita y
+     * de una visita a otra dice cosas distintas.
      */
     fun line(now: Long, name: String? = null): String {
         val lines = character.lines
-        val start = Math.floorMod(from / 3_600_000L, lines.size.toLong())
         val n = awakeMs(now) / Companions.LINE_MS
-        val line = lines[Math.floorMod(start + n, lines.size.toLong()).toInt()]
+        val line = lines[order[Math.floorMod(n, lines.size.toLong()).toInt()]]
         // Te llama por tu nombre en una de cada dos frases, para que no canse.
         return if (n % 2 == 0L) Companions.addressed(line, name) else line
     }
