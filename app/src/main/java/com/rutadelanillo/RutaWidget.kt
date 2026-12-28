@@ -39,6 +39,11 @@ class RutaWidget : AppWidgetProvider() {
         /** Alto mínimo de paisaje (dp) que debe quedar libre para enseñar la frase en el widget pequeño. */
         private const val MIN_SCENE_DP = 60f
 
+        /** Alto de la barra de progreso y los botones, con sus márgenes (dp). */
+        private const val SMALL_PANEL_DP = 56f
+        private const val LARGE_PANEL_DP = 62f
+
+
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, RutaWidget::class.java))
@@ -82,39 +87,37 @@ class RutaWidget : AppWidgetProvider() {
             rv.setTextViewText(R.id.km, "${Fmt.km(s.total)} / ${Fmt.km(Route.TOTAL_KM)} km")
             rv.setProgressBar(R.id.progress, 1000, s.progressPermille, false)
 
+            // Qué textos caben sin tapar el paisaje.
+            val says = s.companionSays(System.currentTimeMillis())
+            val today = s.todayLine()
+            val plan = plan(context, s, says, wDp, hDp, large)
+
             val hasReward = s.available.isNotEmpty()
             val banner = when {
                 s.newZoneToday && hasReward -> "✨ Zona nueva · 🎁 Premio"
                 s.newZoneToday -> "✨ ¡Zona nueva!"
-                hasReward && !large -> "🎁 Premio disponible"
+                hasReward && !plan.reward -> "🎁 Premio disponible"
                 else -> null
             }
 
-            // Lo que dice el compañero de hoy, solo si cabe sin tapar el paisaje.
-            val says = s.companionSays(System.currentTimeMillis())
-            val sayDp = sayHeightDp(context, says, wDp, hDp, large)
-            rv.setTextViewText(R.id.say, says)
-            rv.setViewVisibility(R.id.say, if (sayDp > 0f) View.VISIBLE else View.GONE)
-            renderScene(context, s, wDp, hDp, sayDp, sun ?: Sun.at(store.city()))?.let { rv.setImageViewBitmap(R.id.scene, it) }
-            if (banner != null) {
-                rv.setTextViewText(R.id.banner, banner)
-                rv.setViewVisibility(R.id.banner, View.VISIBLE)
-            } else {
-                rv.setViewVisibility(R.id.banner, View.GONE)
-            }
+            renderScene(context, s, wDp, hDp, plan.reserveDp, sun ?: Sun.at(store.city()))?.let { rv.setImageViewBitmap(R.id.scene, it) }
 
-            val today = s.todayLine()
+            rv.setTextViewText(R.id.say, says)
+            rv.setViewVisibility(R.id.say, if (plan.say) View.VISIBLE else View.GONE)
+            // La fila de debajo del nombre solo aparece si hay pastilla; los km de hoy van al lado.
+            rv.setTextViewText(R.id.banner, banner ?: "")
+            rv.setViewVisibility(R.id.pills, if (banner != null) View.VISIBLE else View.GONE)
+
             rv.setTextViewText(R.id.today, today)
             rv.setViewVisibility(R.id.today, if (today.isEmpty()) View.GONE else View.VISIBLE)
 
             if (large) {
                 rv.setTextViewText(R.id.info, s.widgetZoneLine())
-                val eta = s.widgetNotice()
-                rv.setTextViewText(R.id.eta, eta)
-                rv.setViewVisibility(R.id.eta, if (eta.isEmpty()) View.GONE else View.VISIBLE)
-                val reward = s.rewardLine()
-                rv.setTextViewText(R.id.reward, reward)
-                rv.setViewVisibility(R.id.reward, if (reward.isEmpty()) View.GONE else View.VISIBLE)
+                rv.setViewVisibility(R.id.info, if (plan.info) View.VISIBLE else View.GONE)
+                rv.setTextViewText(R.id.eta, s.widgetNotice())
+                rv.setViewVisibility(R.id.eta, if (plan.eta) View.VISIBLE else View.GONE)
+                rv.setTextViewText(R.id.reward, s.rewardLine())
+                rv.setViewVisibility(R.id.reward, if (plan.reward) View.VISIBLE else View.GONE)
             }
 
             val open = PendingIntent.getActivity(
@@ -143,35 +146,51 @@ class RutaWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-        /** Alto de lo que no es paisaje en la parte de abajo del widget, sin contar la frase (dp). */
-        private fun panelDp(s: Snapshot, large: Boolean): Float = if (large) {
-            val lines = 1 + (if (s.widgetNotice().isEmpty()) 0 else 1) + (if (s.rewardLine().isEmpty()) 0 else 1)
-            62f + 18f * lines
-        } else {
-            56f
-        }
+        /** Qué textos se enseñan y cuánto alto (dp) ocupa el panel de abajo. */
+        private class Plan(
+            val say: Boolean,
+            val info: Boolean,
+            val eta: Boolean,
+            val reward: Boolean,
+            val reserveDp: Float,
+        )
 
         /**
-         * Alto (dp) que ocupa la frase del compañero en el panel de abajo, midiendo el texto con el
-         * ancho real del widget (hasta 2 líneas en el grande, 1 en el pequeño). Devuelve 0 si no hay
-         * frase o si, en el widget pequeño, no queda sitio para ella sin tapar el paisaje.
+         * Decide qué textos van en el panel de abajo y cuánto alto ocupan, para que el paisaje se
+         * dibuje justo encima y nada lo tape. La frase se mide con el ancho real (hasta 2 líneas en
+         * el grande, 1 en el pequeño); en el pequeño solo sale si deja [MIN_SCENE_DP] de paisaje.
          */
-        private fun sayHeightDp(context: Context, says: String, wDp: Int, hDp: Int, large: Boolean): Float {
-            if (says.isEmpty()) return 0f
+        private fun plan(context: Context, s: Snapshot, says: String, wDp: Int, hDp: Int, large: Boolean): Plan {
             val dm = context.resources.displayMetrics
-            val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
-                textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (large) 12f else 11f, dm)
-                typeface = Typeface.defaultFromStyle(Typeface.ITALIC)
+            fun paint(sp: Float, italic: Boolean) = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+                textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
+                if (italic) typeface = Typeface.defaultFromStyle(Typeface.ITALIC)
             }
-            val widthPx = ((wDp - if (large) 18 else 24) * dm.density).toInt().coerceAtLeast(1)
-            val layout = StaticLayout.Builder.obtain(says, 0, says.length, paint, widthPx).build()
-            val lines = min(layout.lineCount, if (large) 2 else 1)
-            val textDp = layout.getLineBottom(lines - 1) / dm.density + 2f
-            if (!large && hDp - 56f - textDp < MIN_SCENE_DP) return 0f
-            return textDp
+
+            // Alto de la frase medida con el ancho real; 0 si no hay o no cabe en las líneas permitidas.
+            val sayDp = if (says.isEmpty()) 0f else {
+                val widthPx = ((wDp - if (large) 18 else 24) * dm.density).toInt().coerceAtLeast(1)
+                val layout = StaticLayout.Builder.obtain(says, 0, says.length, paint(if (large) 12f else 11f, true), widthPx).build()
+                val lines = min(layout.lineCount, if (large) 2 else 1)
+                layout.getLineBottom(lines - 1) / dm.density + 2f
+            }
+
+            if (!large) {
+                val say = sayDp > 0f && hDp - SMALL_PANEL_DP - sayDp >= MIN_SCENE_DP
+                return Plan(say, info = false, eta = false, reward = false, reserveDp = SMALL_PANEL_DP + if (say) sayDp else 0f)
+            }
+
+            // Con frase, debajo solo queda la línea de los km que faltan; el aviso se quita y el
+            // premio pasa a la pastilla de arriba. El paisaje se encoge lo justo, sin taparse.
+            val say = sayDp > 0f
+            val line = paint(12f, false).fontSpacing / dm.density
+            val reward = !say && s.rewardLine().isNotEmpty()
+            val eta = !say && s.widgetNotice().isNotEmpty()
+            val textDp = sayDp + line + (if (reward) line + 6f else 0f) + (if (eta) line else 0f)
+            return Plan(say, info = true, eta = eta, reward = reward, reserveDp = LARGE_PANEL_DP + textDp)
         }
 
-        private fun renderScene(context: Context, s: Snapshot, wDp: Int, hDp: Int, sayDp: Float, sun: Sun.Info): Bitmap? = try {
+        private fun renderScene(context: Context, s: Snapshot, wDp: Int, hDp: Int, reserveDp: Float, sun: Sun.Info): Bitmap? = try {
             val dens = context.resources.displayMetrics.density
             var bw = wDp * dens
             var bh = hDp * dens
@@ -187,8 +206,7 @@ class RutaWidget : AppWidgetProvider() {
             // El paisaje ocupa solo la franja que queda por encima de los botones,
             // para que el caminante no quede tapado. Debajo, un fondo oscuro.
             c.drawColor(rgb(0x1F1D18))
-            val reserveDp = panelDp(s, hDp >= 160) + sayDp
-            val sceneH = (bmp.height - reserveDp * dens * scale).coerceAtLeast(bmp.height * 0.45f)
+            val sceneH = (bmp.height - reserveDp * dens * scale).coerceAtLeast(1f)
             c.save()
             c.clipRect(0f, 0f, bmp.width.toFloat(), sceneH)
             SceneRenderer().draw(c, bmp.width.toFloat(), sceneH, s.zone, s.progress, sun, s.hero?.look, s.companion?.character?.look)

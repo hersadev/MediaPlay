@@ -124,7 +124,7 @@ class RenderTest {
             .putString("compId", "trancos").putLong("compFrom", now).putLong("compUntil", now + Companions.STAY_MS)
             .putBoolean("compSeen", true).commit()
         val d = ctx.resources.displayMetrics.density
-        for ((name, size) in listOf("widget_pequeno" to (300 to 120), "widget_grande" to (300 to 200))) {
+        for ((name, size) in listOf("widget_pequeno" to (300 to 120), "widget_pequeno_alto" to (330 to 145), "widget_grande_bajo" to (330 to 165), "widget_grande" to (300 to 200))) {
             val rv = RutaWidget.build(ctx, size.first, size.second, Sun.Info(20.0, 30.0))
             val v = rv.apply(ctx, FrameLayout(ctx))
             val wPx = (size.first * d).toInt()
