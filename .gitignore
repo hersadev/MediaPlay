@@ -9,3 +9,5 @@ local.properties
 # Firma de la app: guárdala aparte, no la subas a ningún repositorio público
 keystore.properties
 *.jks
+
+.vscode/
